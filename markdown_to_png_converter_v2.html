@@ -1,0 +1,1700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MarkSnap Studio — Markdown to PNG Converter</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="icon" type="image/svg+xml" href="/vectoria-ascii.svg">
+    
+    <!-- Google Fonts: Inter, Lora, JetBrains Mono, Comfortaa -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;600;700&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&family=Lora:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet" crossorigin="anonymous">
+    
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" crossorigin="anonymous">
+    
+    <!-- Marked.js for Markdown Parsing -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    
+    <!-- Highlight.js for Syntax Highlighting -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+    
+    <!-- html-to-image for Pixel-Accurate Native Browser SVG/Canvas Rendering -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html-to-image/1.11.11/html-to-image.min.js"></script>
+
+    <!-- html2canvas Fallback -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        serif: ['Lora', 'serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                        rounded: ['Comfortaa', 'cursive'],
+                    },
+                    colors: {
+                        studio: {
+                            950: '#09090b',
+                            900: '#121215',
+                            850: '#18181c',
+                            800: '#222228',
+                            700: '#2e2e36',
+                            600: '#3f3f4a',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Custom Scrollbars for Studio UI */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(161, 161, 170, 0.25);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(161, 161, 170, 0.45);
+        }
+
+        /* Subtle Checkered Transparency Pattern for Canvas Stage */
+        .bg-checkerboard {
+            background-color: #121215;
+            background-image: 
+                linear-gradient(45deg, #1a1a1f 25%, transparent 25%), 
+                linear-gradient(-45deg, #1a1a1f 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #1a1a1f 75%), 
+                linear-gradient(-45deg, transparent 75%, #1a1a1f 75%);
+            background-size: 24px 24px;
+            background-position: 0 0, 0 12px, 12px -12px, -12px 0px;
+        }
+
+        /* Markdown Rendered Content Typography & Layout inside Export Card */
+        .md-prose {
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+        }
+        .md-prose > *:first-child {
+            margin-top: 0 !important;
+        }
+        .md-prose > *:last-child {
+            margin-bottom: 0 !important;
+        }
+        .md-prose h1 {
+            font-size: 1.85em;
+            font-weight: 800;
+            line-height: 1.25;
+            margin-top: 1.25em;
+            margin-bottom: 0.6em;
+            letter-spacing: -0.02em;
+        }
+        .md-prose h2 {
+            font-size: 1.4em;
+            font-weight: 700;
+            line-height: 1.3;
+            margin-top: 1.2em;
+            margin-bottom: 0.5em;
+            letter-spacing: -0.015em;
+            padding-bottom: 0.25em;
+            border-bottom: 1px solid var(--card-border);
+        }
+        .md-prose h3 {
+            font-size: 1.15em;
+            font-weight: 700;
+            line-height: 1.35;
+            margin-top: 1.1em;
+            margin-bottom: 0.4em;
+        }
+        .md-prose p {
+            margin-top: 0.75em;
+            margin-bottom: 0.75em;
+        }
+        .md-prose a {
+            color: var(--card-accent);
+            text-decoration: underline;
+            text-underline-offset: 3px;
+            font-weight: 500;
+        }
+        .md-prose strong {
+            font-weight: 700;
+            color: var(--card-heading);
+        }
+        .md-prose em {
+            font-style: italic;
+        }
+        .md-prose ul {
+            list-style-type: disc;
+            padding-left: 1.5em;
+            margin: 0.75em 0;
+        }
+        .md-prose ol {
+            list-style-type: decimal;
+            padding-left: 1.5em;
+            margin: 0.75em 0;
+        }
+        .md-prose li {
+            margin: 0.3em 0;
+        }
+        .md-prose li input[type="checkbox"] {
+            margin-right: 0.5em;
+            accent-color: var(--card-accent);
+            transform: scale(1.1);
+        }
+        .md-prose blockquote {
+            border-left: 4px solid var(--card-accent);
+            background: var(--card-quote-bg);
+            padding: 0.75em 1.1em;
+            margin: 1em 0;
+            border-radius: 0 8px 8px 0;
+            font-style: italic;
+            color: var(--card-muted);
+        }
+        .md-prose blockquote p {
+            margin: 0;
+        }
+        .md-prose hr {
+            border: 0;
+            border-top: 1px solid var(--card-border);
+            margin: 1.5em 0;
+        }
+        /* Inline Code */
+        .md-prose code:not(pre code) {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85em;
+            line-height: 1.2;
+            display: inline-block;
+            vertical-align: baseline;
+            padding: 0.15em 0.45em;
+            border-radius: 6px;
+            background: var(--card-inline-code-bg);
+            color: var(--card-inline-code-text);
+            border: 1px solid var(--card-border);
+        }
+        /* Code Blocks */
+        .md-prose pre {
+            margin: 1.1em 0;
+            padding: 1em 1.15em;
+            border-radius: 10px;
+            background: var(--card-code-bg) !important;
+            border: 1px solid var(--card-border);
+            overflow-x: auto;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85em;
+            line-height: 1.55;
+        }
+        .md-prose pre code {
+            font-family: 'JetBrains Mono', monospace;
+            background: transparent !important;
+            padding: 0;
+            border: none;
+            color: inherit;
+        }
+        /* Tables */
+        .md-prose table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 1.1em 0;
+            font-size: 0.9em;
+            border-radius: 8px;
+            overflow: hidden;
+            border: 1px solid var(--card-border);
+        }
+        .md-prose th, .md-prose td {
+            padding: 0.6em 0.9em;
+            text-align: left;
+            border-bottom: 1px solid var(--card-border);
+        }
+        .md-prose th {
+            background: var(--card-table-header);
+            font-weight: 700;
+            color: var(--card-heading);
+        }
+        .md-prose tr:last-child td {
+            border-bottom: none;
+        }
+        .md-prose img {
+            max-width: 100%;
+            border-radius: 8px;
+            margin: 1em 0;
+        }
+
+        /* Adaptive Highlight.js Syntax Colors via CSS Variables */
+        .theme-light .hljs-keyword, .theme-light .hljs-selector-tag, .theme-light .hljs-subst { color: #d73a49; font-weight: 600; }
+        .theme-light .hljs-string, .theme-light .hljs-doctag { color: #032f62; }
+        .theme-light .hljs-title, .theme-light .hljs-section, .theme-light .hljs-selector-id { color: #6f42c1; font-weight: 600; }
+        .theme-light .hljs-number, .theme-light .hljs-literal, .theme-light .hljs-variable { color: #005cc5; }
+        .theme-light .hljs-comment, .theme-light .hljs-quote { color: #6a737d; font-style: italic; }
+        .theme-light .hljs-built_in, .theme-light .hljs-type { color: #e36209; }
+
+        .theme-dark .hljs-keyword, .theme-dark .hljs-selector-tag, .theme-dark .hljs-subst { color: #ff7b72; font-weight: 600; }
+        .theme-dark .hljs-string, .theme-dark .hljs-doctag { color: #a5d6ff; }
+        .theme-dark .hljs-title, .theme-dark .hljs-section, .theme-dark .hljs-selector-id { color: #d2a8ff; font-weight: 600; }
+        .theme-dark .hljs-number, .theme-dark .hljs-literal, .theme-dark .hljs-variable { color: #79c0ff; }
+        .theme-dark .hljs-comment, .theme-dark .hljs-quote { color: #8b949e; font-style: italic; }
+        .theme-dark .hljs-built_in, .theme-dark .hljs-type { color: #ffa657; }
+
+        /* Range Slider Styling */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: #2e2e36;
+            height: 5px;
+            border-radius: 999px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 15px;
+            height: 15px;
+            border-radius: 50%;
+            background: #818cf8;
+            cursor: pointer;
+            border: 2px solid #18181c;
+            transition: transform 0.15s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+    </style>
+</head>
+<body class="bg-studio-950 text-zinc-100 font-sans antialiased h-screen flex flex-col overflow-hidden selection:bg-indigo-500/30 selection:text-indigo-200">
+
+    <!-- Top Studio Header Bar -->
+    <header class="h-14 bg-studio-900 border-b border-zinc-800/80 px-4 flex items-center justify-between shrink-0 z-30">
+        <!-- Brand -->
+        <div class="flex items-center gap-3">
+            <div>
+                <div class="flex items-center gap-2">
+                    <span class="font-bold text-sm tracking-tight text-white">MarkSnap</span>
+                    <span class="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">Studio</span>
+                </div>
+                <p class="text-[11px] text-zinc-400 hidden sm:block">Markdown to High-Res PNG Exporter</p>
+            </div>
+        </div>
+
+        <!-- Mobile View Switcher Tabs -->
+        <div class="flex lg:hidden bg-studio-850 p-1 rounded-lg border border-zinc-800">
+            <button id="tab-editor" class="px-3 py-1 text-xs font-medium rounded-md bg-zinc-700 text-white transition">Editor</button>
+            <button id="tab-preview" class="px-3 py-1 text-xs font-medium rounded-md text-zinc-400 hover:text-white transition">Preview</button>
+            <button id="tab-style" class="px-3 py-1 text-xs font-medium rounded-md text-zinc-400 hover:text-white transition">Style</button>
+        </div>
+
+        <!-- Export Controls & Action Buttons -->
+        <div class="flex items-center gap-2">
+            <!-- Quick Scale Selector -->
+            <div class="hidden md:flex items-center bg-studio-850 border border-zinc-800 rounded-lg px-2 py-1 text-xs">
+                <span class="text-zinc-400 mr-1.5">Scale:</span>
+                <select id="header-scale-select" class="bg-transparent text-zinc-100 font-semibold focus:outline-none cursor-pointer">
+                    <option value="1" class="bg-studio-900">1x</option>
+                    <option value="2" selected class="bg-studio-900">2x HD</option>
+                    <option value="3" class="bg-studio-900">3x Ultra</option>
+                </select>
+            </div>
+
+            <!-- Copy Image Button -->
+            <button id="copy-img-btn" title="Copy PNG to Clipboard" class="px-3 py-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 text-zinc-200 border border-zinc-700/80 text-xs font-medium flex items-center gap-2 transition active:scale-95">
+                <i class="fa-regular fa-copy"></i>
+                <span class="hidden sm:inline">Copy PNG</span>
+            </button>
+
+            <!-- Download PNG Button -->
+            <button id="download-btn" title="Download PNG (Ctrl/Cmd + S)" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-2 shadow-lg shadow-indigo-600/25 transition active:scale-95">
+                <i class="fa-solid fa-download"></i>
+                <span>Download PNG</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Workspace: 3-Pane Studio (Editor | Canvas Stage | Customization Drawer) -->
+    <div class="flex-1 flex overflow-hidden relative">
+
+        <!-- PANE 1: Markdown Editor -->
+        <section id="pane-editor" class="w-full lg:w-[34%] xl:w-[32%] bg-studio-900 border-r border-zinc-800/80 flex flex-col h-full">
+            <!-- Markdown Quick-Insert Toolbar -->
+            <div class="h-11 px-3 border-b border-zinc-800/80 flex items-center justify-between gap-1 overflow-x-auto shrink-0 bg-studio-900/90">
+                <div class="flex items-center gap-0.5">
+                    <button data-md="bold" title="Bold" class="md-tool-btn p-1.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 transition text-xs"><i class="fa-solid fa-bold"></i></button>
+                    <button data-md="italic" title="Italic" class="md-tool-btn p-1.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 transition text-xs"><i class="fa-solid fa-italic"></i></button>
+                    <button data-md="heading" title="Heading" class="md-tool-btn p-1.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 transition text-xs"><i class="fa-solid fa-heading"></i></button>
+                    <div class="w-px h-4 bg-zinc-800 mx-1"></div>
+                    <button data-md="code" title="Code Block" class="md-tool-btn p-1.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 transition text-xs"><i class="fa-solid fa-code"></i></button>
+                    <button data-md="quote" title="Blockquote" class="md-tool-btn p-1.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 transition text-xs"><i class="fa-solid fa-quote-left"></i></button>
+                    <button data-md="list" title="Bullet List" class="md-tool-btn p-1.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 transition text-xs"><i class="fa-solid fa-list-ul"></i></button>
+                    <button data-md="task" title="Task List" class="md-tool-btn p-1.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 transition text-xs"><i class="fa-solid fa-list-check"></i></button>
+                    <button data-md="table" title="Insert Table" class="md-tool-btn p-1.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 transition text-xs"><i class="fa-solid fa-table"></i></button>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                    <button id="load-sample-btn" title="Load Rich Sample" class="px-2 py-1 rounded text-[11px] font-medium bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 transition">Sample</button>
+                    <button id="clear-editor-btn" title="Clear Editor" class="px-2 py-1 rounded text-[11px] font-medium hover:bg-red-500/15 text-zinc-400 hover:text-red-400 transition">Clear</button>
+                </div>
+            </div>
+
+            <!-- Textarea -->
+            <div class="flex-1 relative flex flex-col">
+                <textarea id="markdown-input" spellcheck="false" placeholder="Write or paste your Markdown here..." class="flex-1 w-full bg-studio-900 text-zinc-100 font-mono text-[13px] leading-relaxed p-5 resize-none focus:outline-none selection:bg-indigo-500/30"></textarea>
+                
+                <!-- Editor Status Footer -->
+                <div class="h-8 px-4 border-t border-zinc-800/80 bg-studio-950/60 flex items-center justify-between text-[11px] text-zinc-500 shrink-0">
+                    <span id="editor-stats">0 words · 0 chars</span>
+                    <span class="hidden sm:inline">Shortcut: <kbd class="px-1.5 py-0.5 bg-zinc-800 rounded text-zinc-300 font-mono text-[10px]">Ctrl+S</kbd> to export</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- PANE 2: Live Preview Stage -->
+        <section id="pane-preview" class="hidden lg:flex flex-1 bg-checkerboard flex-col h-full overflow-hidden relative">
+            <!-- Stage Top Info Pill -->
+            <div class="h-11 px-4 border-b border-zinc-800/60 bg-studio-950/70 backdrop-blur-md flex items-center justify-between text-xs text-zinc-400 shrink-0 z-10">
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span class="font-medium text-zinc-300">Live Canvas</span>
+                    <span id="dimension-badge" class="px-2 py-0.5 rounded bg-zinc-800/90 text-zinc-300 font-mono text-[11px]">800px × auto</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="zoom-out-btn" title="Zoom Out" class="p-1.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-white transition"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
+                    <span id="zoom-level" class="font-mono text-[11px] w-10 text-center text-zinc-300">100%</span>
+                    <button id="zoom-in-btn" title="Zoom In" class="p-1.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-white transition"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
+                    <button id="zoom-reset-btn" title="Reset Zoom" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-300 transition">Fit</button>
+                </div>
+            </div>
+
+            <!-- Scrollable Stage Viewport -->
+            <div id="stage-scroll-area" class="flex-1 overflow-auto p-6 sm:p-10 flex items-start justify-center">
+                <!-- Zoom Wrapper -->
+                <div id="zoom-wrapper" class="origin-top transition-transform duration-150 my-auto">
+                    
+                    <!-- EXPORT TARGET CONTAINER (Backdrop + Card) -->
+                    <div id="export-target" style="width: 800px; padding: 48px;" class="transition-all duration-200 flex items-center justify-center relative">
+                        
+                        <!-- INNER MARKDOWN CARD -->
+                        <div id="preview-card" class="w-full overflow-hidden transition-all duration-200 theme-light" style="border-radius: 16px;">
+                            
+                            <!-- Optional Window Chrome Header -->
+                            <div id="card-chrome" class="px-5 py-3.5 flex items-center justify-between border-b transition-colors">
+                                <div id="chrome-dots" class="flex items-center gap-2">
+                                    <span class="w-3 h-3 rounded-full bg-[#ff5f56] inline-block"></span>
+                                    <span class="w-3 h-3 rounded-full bg-[#ffbd2e] inline-block"></span>
+                                    <span class="w-3 h-3 rounded-full bg-[#27c93f] inline-block"></span>
+                                </div>
+                                <div id="chrome-title" class="text-xs font-medium opacity-60 font-mono truncate max-w-[60%]">notes.md</div>
+                                <div class="w-10"></div>
+                            </div>
+
+                            <!-- Rendered Markdown Body -->
+                            <div id="markdown-render" class="md-prose p-8 sm:p-10 font-sans" style="font-size: 16px; line-height: 1.65;"></div>
+
+                            <!-- Optional Footer / Watermark Tag -->
+                            <div id="card-footer" class="px-8 py-3.5 border-t flex items-center justify-between text-xs opacity-75">
+                                <span id="footer-author-display" class="font-medium">@marksnap</span>
+                                <span id="footer-date-display" class="font-mono text-[11px]"></span>
+                            </div>
+
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </section>
+
+        <!-- PANE 3: Visual Customization Drawer -->
+        <aside id="pane-style" class="hidden lg:flex w-full lg:w-[310px] xl:w-[330px] bg-studio-900 border-l border-zinc-800/80 flex-col h-full overflow-y-auto shrink-0">
+            <div class="p-4 border-b border-zinc-800/80 flex items-center justify-between sticky top-0 bg-studio-900/95 backdrop-blur z-10">
+                <span class="text-xs font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-2">
+                    <i class="fa-solid fa-sliders text-indigo-400"></i> Appearance & Export
+                </span>
+                <button id="reset-styles-btn" class="text-[11px] text-zinc-400 hover:text-indigo-400 transition">Reset</button>
+            </div>
+
+            <div class="p-4 space-y-6 text-xs">
+
+                <!-- 1. CARD THEME -->
+                <div>
+                    <label class="block font-semibold text-zinc-300 mb-2.5">Card Theme</label>
+                    <div class="grid grid-cols-2 gap-2" id="theme-selector">
+                        <button data-theme="crisp-light" class="theme-btn active flex items-center gap-2 p-2 rounded-lg border border-indigo-500 bg-studio-850 text-left transition">
+                            <span class="w-4 h-4 rounded-full bg-white border border-zinc-300 shrink-0"></span>
+                            <span class="truncate font-medium">Crisp Light</span>
+                        </button>
+                        <button data-theme="warm-paper" class="theme-btn flex items-center gap-2 p-2 rounded-lg border border-zinc-800 hover:border-zinc-700 bg-studio-850 text-left transition">
+                            <span class="w-4 h-4 rounded-full bg-[#fbf7f0] border border-[#e6dccb] shrink-0"></span>
+                            <span class="truncate font-medium">Warm Paper</span>
+                        </button>
+                        <button data-theme="dark-studio" class="theme-btn flex items-center gap-2 p-2 rounded-lg border border-zinc-800 hover:border-zinc-700 bg-studio-850 text-left transition">
+                            <span class="w-4 h-4 rounded-full bg-[#16181d] border border-zinc-700 shrink-0"></span>
+                            <span class="truncate font-medium">Dark Studio</span>
+                        </button>
+                        <button data-theme="midnight-dracula" class="theme-btn flex items-center gap-2 p-2 rounded-lg border border-zinc-800 hover:border-zinc-700 bg-studio-850 text-left transition">
+                            <span class="w-4 h-4 rounded-full bg-[#1e1f29] border border-purple-500/50 shrink-0"></span>
+                            <span class="truncate font-medium">Midnight</span>
+                        </button>
+                        <button data-theme="nord-frost" class="theme-btn flex items-center gap-2 p-2 rounded-lg border border-zinc-800 hover:border-zinc-700 bg-studio-850 text-left transition">
+                            <span class="w-4 h-4 rounded-full bg-[#2e3440] border border-sky-400/50 shrink-0"></span>
+                            <span class="truncate font-medium">Nord Frost</span>
+                        </button>
+                        <button data-theme="minimal-bordered" class="theme-btn flex items-center gap-2 p-2 rounded-lg border border-zinc-800 hover:border-zinc-700 bg-studio-850 text-left transition">
+                            <span class="w-4 h-4 rounded-full bg-white border-2 border-black shrink-0"></span>
+                            <span class="truncate font-medium">Neo-Brutal</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 2. CANVAS BACKDROP -->
+                <div class="pt-4 border-t border-zinc-800/80">
+                    <div class="flex items-center justify-between mb-2.5">
+                        <label class="font-semibold text-zinc-300">Canvas Backdrop</label>
+                        <span id="backdrop-name" class="text-[11px] text-zinc-400">Hyper Indigo</span>
+                    </div>
+                    <div class="grid grid-cols-5 gap-2" id="backdrop-selector">
+                        <button data-bg="none" data-name="None (Clean)" title="None (Transparent/Clean Card)" class="bg-btn h-8 rounded-lg border border-zinc-700 bg-studio-950 flex items-center justify-center text-zinc-400 hover:scale-105 transition">
+                            <i class="fa-solid fa-ban text-[11px]"></i>
+                        </button>
+                        <button data-bg="linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%)" data-name="Hyper Indigo" title="Hyper Indigo" class="bg-btn active h-8 rounded-lg ring-2 ring-white hover:scale-105 transition" style="background: linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%);"></button>
+                        <button data-bg="linear-gradient(135deg, #f97316 0%, #f43f5e 100%)" data-name="Sunset Glow" title="Sunset Glow" class="bg-btn h-8 rounded-lg border border-white/10 hover:scale-105 transition" style="background: linear-gradient(135deg, #f97316 0%, #f43f5e 100%);"></button>
+                        <button data-bg="linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%)" data-name="Deep Ocean" title="Deep Ocean" class="bg-btn h-8 rounded-lg border border-white/10 hover:scale-105 transition" style="background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);"></button>
+                        <button data-bg="linear-gradient(135deg, #10b981 0%, #059669 100%)" data-name="Emerald Mint" title="Emerald Mint" class="bg-btn h-8 rounded-lg border border-white/10 hover:scale-105 transition" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%);"></button>
+                        <button data-bg="linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%)" data-name="Slate Night" title="Slate Night" class="bg-btn h-8 rounded-lg border border-white/10 hover:scale-105 transition" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%);"></button>
+                        <button data-bg="linear-gradient(135deg, #fde68a 0%, #fca5a5 100%)" data-name="Peach Cream" title="Peach Cream" class="bg-btn h-8 rounded-lg border border-white/10 hover:scale-105 transition" style="background: linear-gradient(135deg, #fde68a 0%, #fca5a5 100%);"></button>
+                        <button data-bg="linear-gradient(135deg, #e2e8f0 0%, #cbd5e1 100%)" data-name="Soft Silver" title="Soft Silver" class="bg-btn h-8 rounded-lg border border-white/10 hover:scale-105 transition" style="background: linear-gradient(135deg, #e2e8f0 0%, #cbd5e1 100%);"></button>
+                        <button data-bg="#18181b" data-name="Solid Charcoal" title="Solid Charcoal" class="bg-btn h-8 rounded-lg border border-zinc-700 hover:scale-105 transition" style="background: #18181b;"></button>
+                        <label title="Custom Solid Color" class="h-8 rounded-lg border border-zinc-700 bg-studio-850 flex items-center justify-center cursor-pointer hover:border-zinc-500 transition relative overflow-hidden">
+                            <i class="fa-solid fa-eye-dropper text-zinc-300 text-[11px]"></i>
+                            <input type="color" id="custom-bg-picker" value="#6366f1" class="opacity-0 absolute inset-0 w-full h-full cursor-pointer">
+                        </label>
+                    </div>
+
+                    <!-- Frame Padding & Corner Radius Sliders -->
+                    <div class="mt-4 space-y-3">
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-zinc-400">Outer Frame Padding</span>
+                                <span id="padding-val" class="font-mono text-zinc-200">48px</span>
+                            </div>
+                            <input type="range" id="padding-slider" min="0" max="80" step="4" value="48" class="w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-zinc-400">Card Border Radius</span>
+                                <span id="radius-val" class="font-mono text-zinc-200">16px</span>
+                            </div>
+                            <input type="range" id="radius-slider" min="0" max="32" step="2" value="16" class="w-full">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. TYPOGRAPHY -->
+                <div class="pt-4 border-t border-zinc-800/80 space-y-3">
+                    <label class="block font-semibold text-zinc-300">Typography</label>
+                    
+                    <div>
+                        <span class="block text-[11px] text-zinc-400 mb-1">Font Family</span>
+                        <select id="font-family-select" class="w-full bg-studio-850 border border-zinc-700/80 rounded-lg px-2.5 py-2 text-zinc-200 focus:outline-none focus:border-indigo-500">
+                            <option value="font-sans">Inter (Modern Sans)</option>
+                            <option value="font-serif">Lora (Editorial Serif)</option>
+                            <option value="font-mono">JetBrains Mono (Code)</option>
+                            <option value="font-rounded">Comfortaa (Rounded)</option>
+                        </select>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-zinc-400">Font Size</span>
+                                <span id="fontsize-val" class="font-mono text-zinc-200">16px</span>
+                            </div>
+                            <input type="range" id="fontsize-slider" min="13" max="22" step="1" value="16" class="w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1">
+                                <span class="text-zinc-400">Line Height</span>
+                                <span id="lineheight-val" class="font-mono text-zinc-200">1.65</span>
+                            </div>
+                            <input type="range" id="lineheight-slider" min="1.3" max="2.0" step="0.05" value="1.65" class="w-full">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4. CHROME & FOOTER DECORATIONS -->
+                <div class="pt-4 border-t border-zinc-800/80 space-y-3">
+                    <label class="block font-semibold text-zinc-300">Window Chrome & Tag</label>
+                    
+                    <!-- Window Header Toggle -->
+                    <div class="flex items-center justify-between">
+                        <span class="text-zinc-400">Window Header Bar</span>
+                        <select id="chrome-style-select" class="bg-studio-850 border border-zinc-700/80 rounded-lg px-2 py-1 text-zinc-200 focus:outline-none">
+                            <option value="macos">macOS Dots</option>
+                            <option value="minimal">Title Only</option>
+                            <option value="none">Hidden</option>
+                        </select>
+                    </div>
+
+                    <div id="chrome-title-input-wrap">
+                        <input type="text" id="chrome-title-input" value="notes.md" placeholder="Window title..." class="w-full bg-studio-850 border border-zinc-700/80 rounded-lg px-2.5 py-1.5 text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-indigo-500">
+                    </div>
+
+                    <!-- Footer Watermark Toggle -->
+                    <div class="flex items-center justify-between pt-1">
+                        <span class="text-zinc-400">Footer Watermark</span>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="footer-toggle" checked class="sr-only peer">
+                            <div class="w-9 h-5 bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+                        </label>
+                    </div>
+
+                    <div id="footer-inputs-wrap" class="grid grid-cols-2 gap-2">
+                        <input type="text" id="footer-author-input" value="@marksnap" placeholder="Author / Handle" class="bg-studio-850 border border-zinc-700/80 rounded-lg px-2.5 py-1.5 text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-indigo-500">
+                        <input type="text" id="footer-date-input" placeholder="Right tag / Date" class="bg-studio-850 border border-zinc-700/80 rounded-lg px-2.5 py-1.5 text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-indigo-500">
+                    </div>
+                </div>
+
+                <!-- 5. EXPORT DIMENSIONS & FILE -->
+                <div class="pt-4 border-t border-zinc-800/80 space-y-3 pb-4">
+                    <label class="block font-semibold text-zinc-300">Dimensions & Output</label>
+                    
+                    <!-- Width Presets -->
+                    <div class="grid grid-cols-4 gap-1.5" id="width-presets">
+                        <button data-width="600" class="width-preset-btn py-1.5 rounded-md bg-studio-850 border border-zinc-800 hover:border-zinc-600 text-[11px] font-medium transition">600px</button>
+                        <button data-width="800" class="width-preset-btn active py-1.5 rounded-md bg-indigo-600/20 border border-indigo-500 text-indigo-300 text-[11px] font-semibold transition">800px</button>
+                        <button data-width="1080" class="width-preset-btn py-1.5 rounded-md bg-studio-850 border border-zinc-800 hover:border-zinc-600 text-[11px] font-medium transition">1080px</button>
+                        <button data-width="1200" class="width-preset-btn py-1.5 rounded-md bg-studio-850 border border-zinc-800 hover:border-zinc-600 text-[11px] font-medium transition">1200px</button>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <span class="block text-[11px] text-zinc-400 mb-1">Custom Width (px)</span>
+                            <input type="number" id="width-input" value="800" min="320" max="2400" class="w-full bg-studio-850 border border-zinc-700/80 rounded-lg px-2.5 py-1.5 text-zinc-200 font-mono focus:outline-none focus:border-indigo-500">
+                        </div>
+                        <div>
+                            <span class="block text-[11px] text-zinc-400 mb-1">Resolution (DPI)</span>
+                            <select id="drawer-scale-select" class="w-full bg-studio-850 border border-zinc-700/80 rounded-lg px-2.5 py-1.5 text-zinc-200 focus:outline-none focus:border-indigo-500">
+                                <option value="1">1x (Standard)</option>
+                                <option value="2" selected>2x (Retina HD)</option>
+                                <option value="3">3x (Ultra 4K)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <span class="block text-[11px] text-zinc-400 mb-1">Export File Name</span>
+                        <div class="flex items-center bg-studio-850 border border-zinc-700/80 rounded-lg overflow-hidden focus-within:border-indigo-500">
+                            <input type="text" id="filename-input" value="marksnap-note" class="w-full bg-transparent px-2.5 py-1.5 text-zinc-200 focus:outline-none">
+                            <span class="px-2.5 text-zinc-500 font-mono text-[11px]">.png</span>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </aside>
+    </div>
+
+    <!-- Floating Toast Notification -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-2xl border text-xs font-semibold bg-studio-850 border-zinc-700 text-white">
+        <i id="toast-icon" class="fa-solid fa-circle-check text-emerald-400 text-sm"></i>
+        <span id="toast-msg">Exported successfully!</span>
+    </div>
+
+    <!-- Tier 3 Fallback Modal: Rendered PNG Preview & Manual Save (for Sandboxed Iframes / Strict WebViews) -->
+    <div id="fallback-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-studio-900 border border-zinc-700/80 rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between bg-studio-850">
+                <div class="flex items-center gap-2.5">
+                    <i class="fa-solid fa-image text-indigo-400"></i>
+                    <div>
+                        <h3 class="text-xs font-bold text-white">Rendered PNG Ready</h3>
+                        <p id="fallback-modal-subtitle" class="text-[11px] text-zinc-400">Right-click or long-press the image below to save or copy</p>
+                    </div>
+                </div>
+                <button id="close-fallback-modal" class="p-1.5 rounded-lg hover:bg-zinc-700 text-zinc-400 hover:text-white transition">
+                    <i class="fa-solid fa-xmark text-sm"></i>
+                </button>
+            </div>
+            <div class="p-6 overflow-auto flex-1 flex items-center justify-center bg-checkerboard">
+                <img id="fallback-preview-img" alt="Rendered Markdown PNG" class="max-w-full h-auto rounded-lg shadow-2xl border border-zinc-700/50" />
+            </div>
+            <div class="px-5 py-3 border-t border-zinc-800 bg-studio-850 flex items-center justify-between gap-3">
+                <span id="fallback-dimensions-text" class="text-[11px] font-mono text-zinc-400"></span>
+                <div class="flex items-center gap-2">
+                    <a id="fallback-direct-link" download="marksnap-note.png" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-2 transition cursor-pointer">
+                        <i class="fa-solid fa-download"></i>
+                        <span>Save Image File</span>
+                    </a>
+                    <button id="fallback-done-btn" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition">Done</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // ==========================================
+            // 1. STATE, THEMES & SAMPLE CONTENT
+            // ==========================================
+            const SAMPLE_MARKDOWN = `# Welcome to MarkSnap Studio ✨
+
+Turn your **Markdown notes**, *code snippets*, and technical docs into crisp, shareable high-DPI PNG cards.
+
+## Key Highlights
+- **6 Curated Card Themes** — Light, Warm Paper, Dark Studio, Midnight, Nord & Neo-Brutal
+- **High-Resolution Export** — Up to \`3x Ultra HD\` Retina scaling
+- **Bulletproof Rendering** — Built-in CORS & sandboxed iframe safety
+
+\`\`\`javascript
+function greet(creator = "Developer") {
+  const status = "Ready to ship 🚀";
+  return \`Hello, \${creator}! \${status}\`;
+}
+\`\`\`
+
+> "Simplicity is about subtracting the obvious and adding the meaningful."
+
+| Feature | Resolution | Status |
+| :--- | :--- | :--- |
+| Standard PNG | 1x DPI | ✅ Ready |
+| Retina HD | 2x DPI | ✅ Default |
+| Ultra 4K | 3x DPI | ✅ Supported |`;
+
+            const THEMES = {
+                'crisp-light': {
+                    mode: 'theme-light',
+                    cardBg: '#ffffff',
+                    text: '#18181b',
+                    heading: '#09090b',
+                    muted: '#52525b',
+                    border: '#e4e4e7',
+                    accent: '#4f46e5',
+                    quoteBg: '#f4f4f5',
+                    inlineCodeBg: '#f4f4f5',
+                    inlineCodeText: '#db2777',
+                    codeBg: '#f8fafc',
+                    tableHeader: '#f4f4f5',
+                    chromeBg: '#fafafa',
+                    shadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+                    cardBorder: '1px solid rgba(0, 0, 0, 0.08)'
+                },
+                'warm-paper': {
+                    mode: 'theme-light',
+                    cardBg: '#fbf7f0',
+                    text: '#292524',
+                    heading: '#1c1917',
+                    muted: '#57534e',
+                    border: '#e7dec8',
+                    accent: '#b45309',
+                    quoteBg: '#f3ece0',
+                    inlineCodeBg: '#f3ece0',
+                    inlineCodeText: '#9a3412',
+                    codeBg: '#f5efe6',
+                    tableHeader: '#f3ece0',
+                    chromeBg: '#f6f0e4',
+                    shadow: '0 25px 50px -12px rgba(41, 37, 36, 0.22)',
+                    cardBorder: '1px solid #e7dec8'
+                },
+                'dark-studio': {
+                    mode: 'theme-dark',
+                    cardBg: '#16181d',
+                    text: '#e4e4e7',
+                    heading: '#ffffff',
+                    muted: '#a1a1aa',
+                    border: '#27272a',
+                    accent: '#818cf8',
+                    quoteBg: '#1f2229',
+                    inlineCodeBg: '#27272a',
+                    inlineCodeText: '#f472b6',
+                    codeBg: '#0f1115',
+                    tableHeader: '#1f2229',
+                    chromeBg: '#121317',
+                    shadow: '0 25px 50px -12px rgba(0, 0, 0, 0.55)',
+                    cardBorder: '1px solid rgba(255, 255, 255, 0.08)'
+                },
+                'midnight-dracula': {
+                    mode: 'theme-dark',
+                    cardBg: '#1e1f29',
+                    text: '#f8f8f2',
+                    heading: '#ffffff',
+                    muted: '#bd93f9',
+                    border: '#343746',
+                    accent: '#ff79c6',
+                    quoteBg: '#282a36',
+                    inlineCodeBg: '#282a36',
+                    inlineCodeText: '#50fa7b',
+                    codeBg: '#161720',
+                    tableHeader: '#282a36',
+                    chromeBg: '#191a23',
+                    shadow: '0 25px 50px -12px rgba(0, 0, 0, 0.6)',
+                    cardBorder: '1px solid rgba(189, 147, 249, 0.22)'
+                },
+                'nord-frost': {
+                    mode: 'theme-dark',
+                    cardBg: '#2e3440',
+                    text: '#eceff4',
+                    heading: '#ffffff',
+                    muted: '#d8dee9',
+                    border: '#434c5e',
+                    accent: '#88c0d0',
+                    quoteBg: '#3b4252',
+                    inlineCodeBg: '#3b4252',
+                    inlineCodeText: '#ebcb8b',
+                    codeBg: '#242933',
+                    tableHeader: '#3b4252',
+                    chromeBg: '#272c36',
+                    shadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+                    cardBorder: '1px solid rgba(136, 192, 208, 0.2)'
+                },
+                'minimal-bordered': {
+                    mode: 'theme-light',
+                    cardBg: '#ffffff',
+                    text: '#000000',
+                    heading: '#000000',
+                    muted: '#27272a',
+                    border: '#000000',
+                    accent: '#000000',
+                    quoteBg: '#f4f4f5',
+                    inlineCodeBg: '#fef08a',
+                    inlineCodeText: '#000000',
+                    codeBg: '#fafafa',
+                    tableHeader: '#fef08a',
+                    chromeBg: '#ffffff',
+                    shadow: '8px 8px 0px #000000',
+                    cardBorder: '2px solid #000000'
+                }
+            };
+
+            const state = {
+                theme: 'crisp-light',
+                backdrop: 'linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%)',
+                padding: 48,
+                radius: 16,
+                fontFamily: 'font-sans',
+                fontSize: 16,
+                lineHeight: 1.65,
+                chromeStyle: 'macos',
+                chromeTitle: 'notes.md',
+                showFooter: true,
+                footerAuthor: '@marksnap',
+                footerDate: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+                width: 800,
+                scale: 2,
+                filename: 'marksnap-note',
+                zoom: 1
+            };
+
+            // ==========================================
+            // 2. DOM ELEMENT REFERENCES
+            // ==========================================
+            const markdownInput = document.getElementById('markdown-input');
+            const markdownRender = document.getElementById('markdown-render');
+            const editorStats = document.getElementById('editor-stats');
+            const exportTarget = document.getElementById('export-target');
+            const previewCard = document.getElementById('preview-card');
+            const cardChrome = document.getElementById('card-chrome');
+            const chromeDots = document.getElementById('chrome-dots');
+            const chromeTitle = document.getElementById('chrome-title');
+            const cardFooter = document.getElementById('card-footer');
+            const footerAuthorDisplay = document.getElementById('footer-author-display');
+            const footerDateDisplay = document.getElementById('footer-date-display');
+            const dimensionBadge = document.getElementById('dimension-badge');
+            const zoomWrapper = document.getElementById('zoom-wrapper');
+            const zoomLevelDisplay = document.getElementById('zoom-level');
+            const toast = document.getElementById('toast');
+            const toastIcon = document.getElementById('toast-icon');
+            const toastMsg = document.getElementById('toast-msg');
+
+            // Initialize default content and footer date
+            markdownInput.value = SAMPLE_MARKDOWN;
+            document.getElementById('footer-date-input').value = state.footerDate;
+
+            // ==========================================
+            // 3. TOAST NOTIFICATION HELPER
+            // ==========================================
+            let toastTimer = null;
+            function showToast(message, type = 'success') {
+                if (toastTimer) clearTimeout(toastTimer);
+                toastMsg.textContent = message;
+
+                if (type === 'loading') {
+                    toastIcon.className = 'fa-solid fa-circle-notch fa-spin text-indigo-400 text-sm';
+                } else if (type === 'error') {
+                    toastIcon.className = 'fa-solid fa-circle-exclamation text-rose-400 text-sm';
+                } else {
+                    toastIcon.className = 'fa-solid fa-circle-check text-emerald-400 text-sm';
+                }
+
+                toast.classList.remove('translate-y-20', 'opacity-0');
+                toast.classList.add('translate-y-0', 'opacity-100');
+
+                if (type !== 'loading') {
+                    toastTimer = setTimeout(() => {
+                        toast.classList.add('translate-y-20', 'opacity-0');
+                        toast.classList.remove('translate-y-0', 'opacity-100');
+                    }, 3200);
+                }
+            }
+
+            // ==========================================
+            // 4. MARKDOWN PARSING & STATS
+            // ==========================================
+            if (typeof marked !== 'undefined') {
+                marked.setOptions({
+                    breaks: true,
+                    gfm: true
+                });
+            }
+
+            function renderMarkdown() {
+                const raw = markdownInput.value || '';
+                const words = raw.trim() ? raw.trim().split(/\s+/).length : 0;
+                editorStats.textContent = `${words} words · ${raw.length} chars`;
+
+                const source = raw.trim() ? raw : '*Start typing Markdown on the left to preview your card...*';
+                if (typeof marked !== 'undefined') {
+                    markdownRender.innerHTML = marked.parse(source);
+                } else {
+                    markdownRender.textContent = source;
+                }
+
+                if (typeof hljs !== 'undefined') {
+                    markdownRender.querySelectorAll('pre code').forEach((block) => {
+                        try {
+                            hljs.highlightElement(block);
+                        } catch (_) { /* ignore highlight error on unknown language */ }
+                    });
+                }
+            }
+
+            // ==========================================
+            // 5. APPLY VISUAL STYLES TO LIVE STAGE
+            // ==========================================
+            function applyStyles() {
+                const t = THEMES[state.theme] || THEMES['crisp-light'];
+
+                // Backdrop & Dimensions
+                exportTarget.style.width = `${state.width}px`;
+                exportTarget.style.padding = state.backdrop === 'none' ? '0px' : `${state.padding}px`;
+                exportTarget.style.background = state.backdrop === 'none' ? 'transparent' : state.backdrop;
+                dimensionBadge.textContent = `${state.width}px × auto`;
+
+                // Card Theme & CSS Variables
+                previewCard.classList.remove('theme-light', 'theme-dark');
+                previewCard.classList.add(t.mode);
+                previewCard.style.backgroundColor = t.cardBg;
+                previewCard.style.color = t.text;
+                previewCard.style.borderRadius = `${state.radius}px`;
+                previewCard.style.boxShadow = state.backdrop === 'none' ? 'none' : t.shadow;
+                previewCard.style.border = t.cardBorder;
+
+                previewCard.style.setProperty('--card-heading', t.heading);
+                previewCard.style.setProperty('--card-muted', t.muted);
+                previewCard.style.setProperty('--card-border', t.border);
+                previewCard.style.setProperty('--card-accent', t.accent);
+                previewCard.style.setProperty('--card-quote-bg', t.quoteBg);
+                previewCard.style.setProperty('--card-inline-code-bg', t.inlineCodeBg);
+                previewCard.style.setProperty('--card-inline-code-text', t.inlineCodeText);
+                previewCard.style.setProperty('--card-code-bg', t.codeBg);
+                previewCard.style.setProperty('--card-table-header', t.tableHeader);
+
+                // Typography
+                markdownRender.classList.remove('font-sans', 'font-serif', 'font-mono', 'font-rounded');
+                markdownRender.classList.add(state.fontFamily);
+                markdownRender.style.fontSize = `${state.fontSize}px`;
+                markdownRender.style.lineHeight = state.lineHeight;
+
+                // Window Chrome Header
+                if (state.chromeStyle === 'none') {
+                    cardChrome.style.display = 'none';
+                } else {
+                    cardChrome.style.display = 'flex';
+                    cardChrome.style.backgroundColor = t.chromeBg;
+                    cardChrome.style.borderColor = t.border;
+                    chromeDots.style.visibility = state.chromeStyle === 'macos' ? 'visible' : 'hidden';
+                    chromeTitle.textContent = state.chromeTitle || '';
+                }
+
+                // Footer Tag
+                if (state.showFooter) {
+                    cardFooter.style.display = 'flex';
+                    cardFooter.style.backgroundColor = t.chromeBg;
+                    cardFooter.style.borderColor = t.border;
+                    footerAuthorDisplay.textContent = state.footerAuthor;
+                    footerDateDisplay.textContent = state.footerDate;
+                } else {
+                    cardFooter.style.display = 'none';
+                }
+            }
+
+            // ==========================================
+            // 6. BULLETPROOF PNG GENERATION & EXPORT ENGINE
+            // ==========================================
+
+            /**
+             * Pure synchronous converter from Data URL to Blob using atob() and Uint8Array.
+             * Avoids fetch(dataUrl) which fails under strict CSP or sandboxed iframes.
+             */
+            function dataURLtoBlob(dataUrl) {
+                const parts = dataUrl.split(',');
+                const mimeMatch = parts[0].match(/:(.*?);/);
+                const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+                const binaryStr = atob(parts[1]);
+                let len = binaryStr.length;
+                const u8arr = new Uint8Array(len);
+                while (len--) {
+                    u8arr[len] = binaryStr.charCodeAt(len);
+                }
+                return new Blob([u8arr], { type: mime });
+            }
+
+            /**
+             * Converts an HTMLCanvasElement into a guaranteed { blob, dataUrl } pair.
+             * Uses canvas.toBlob() first with automatic fallback to canvas.toDataURL() -> dataURLtoBlob().
+             */
+            function canvasToSafeBlobAndDataUrl(canvas) {
+                return new Promise((resolve, reject) => {
+                    let fallbackDataUrl = null;
+                    try {
+                        fallbackDataUrl = canvas.toDataURL('image/png');
+                    } catch (secErr) {
+                        reject(new Error('Canvas tainted by cross-origin asset: ' + secErr.message));
+                        return;
+                    }
+
+                    if (typeof canvas.toBlob === 'function') {
+                        try {
+                            canvas.toBlob((blob) => {
+                                if (blob && blob.size > 0) {
+                                    resolve({ blob, dataUrl: fallbackDataUrl });
+                                } else {
+                                    // canvas.toBlob returned null/empty -> use synchronous fallback
+                                    try {
+                                        const syncBlob = dataURLtoBlob(fallbackDataUrl);
+                                        resolve({ blob: syncBlob, dataUrl: fallbackDataUrl });
+                                    } catch (e) {
+                                        reject(e);
+                                    }
+                                }
+                            }, 'image/png');
+                        } catch (blobErr) {
+                            try {
+                                const syncBlob = dataURLtoBlob(fallbackDataUrl);
+                                resolve({ blob: syncBlob, dataUrl: fallbackDataUrl });
+                            } catch (e) {
+                                reject(e);
+                            }
+                        }
+                    } else {
+                        try {
+                            const syncBlob = dataURLtoBlob(fallbackDataUrl);
+                            resolve({ blob: syncBlob, dataUrl: fallbackDataUrl });
+                        } catch (e) {
+                            reject(e);
+                        }
+                    }
+                });
+            }
+
+            /**
+             * Generates a clean, untainted SVG placeholder data URI for external images
+             * that fail CORS checks during export.
+             */
+            function createSafeImagePlaceholder(width, height, label = 'External Image') {
+                const w = Math.max(120, Math.min(800, width || 320));
+                const h = Math.max(60, Math.min(400, height || 140));
+                const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+                    <rect width="100%" height="100%" rx="8" fill="#27272a"/>
+                    <rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="7" fill="none" stroke="#3f3f46" stroke-width="1.5" stroke-dasharray="6 4"/>
+                    <text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="#a1a1aa" font-family="sans-serif" font-size="13">${label}</text>
+                </svg>`;
+                return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+            }
+
+            /**
+             * Renders the export card into an untainted high-DPI HTMLCanvasElement.
+             * Uses html-to-image (native browser layout & text baseline rendering) so the exported PNG
+             * matches the live preview pixel-for-pixel, with automatic fallback to html2canvas.
+             */
+            async function generateCanvas() {
+                if (document.fonts && document.fonts.ready) {
+                    try {
+                        await Promise.race([
+                            document.fonts.ready,
+                            new Promise((r) => setTimeout(r, 1000))
+                        ]);
+                    } catch (_) { /* ignore font readiness errors */ }
+                }
+
+                const isTransparent = state.backdrop === 'none';
+
+                // Create an isolated offscreen host positioned cleanly in the DOM
+                const offscreenHost = document.createElement('div');
+                offscreenHost.style.position = 'fixed';
+                offscreenHost.style.left = '-9999px';
+                offscreenHost.style.top = '0';
+                offscreenHost.style.opacity = '1';
+                offscreenHost.style.pointerEvents = 'none';
+                offscreenHost.style.zIndex = '-1';
+                offscreenHost.style.width = `${state.width}px`;
+
+                const clonedNode = exportTarget.cloneNode(true);
+                clonedNode.id = 'offscreen-export-target';
+                clonedNode.style.width = `${state.width}px`;
+                clonedNode.style.transform = 'none';
+
+                // Sanitize any <img> inside the offscreen node so external images never taint the canvas
+                const imgs = Array.from(clonedNode.querySelectorAll('img'));
+                await Promise.all(imgs.map(async (img) => {
+                    const src = img.getAttribute('src') || '';
+                    if (!src || src.startsWith('data:')) return;
+
+                    try {
+                        const probe = new Image();
+                        probe.crossOrigin = 'anonymous';
+                        await new Promise((resolve, reject) => {
+                            const t = setTimeout(() => reject(new Error('Image load timeout')), 2000);
+                            probe.onload = () => { clearTimeout(t); resolve(); };
+                            probe.onerror = () => { clearTimeout(t); reject(new Error('Image error')); };
+                            probe.src = src;
+                        });
+                        const tempCanvas = document.createElement('canvas');
+                        tempCanvas.width = probe.naturalWidth || 320;
+                        tempCanvas.height = probe.naturalHeight || 140;
+                        const ctx = tempCanvas.getContext('2d');
+                        ctx.drawImage(probe, 0, 0);
+                        img.src = tempCanvas.toDataURL('image/png');
+                    } catch (_) {
+                        const w = img.naturalWidth || img.width || 320;
+                        const h = img.naturalHeight || img.height || 140;
+                        img.src = createSafeImagePlaceholder(w, h, 'External Image');
+                    }
+                }));
+
+                offscreenHost.appendChild(clonedNode);
+                document.body.appendChild(offscreenHost);
+
+                try {
+                    const rect = clonedNode.getBoundingClientRect();
+                    const captureWidth = Math.round(state.width);
+                    const captureHeight = Math.max(1, Math.round(rect.height));
+
+                    // Primary Engine: html-to-image (uses browser native SVG foreignObject layout -> 100% identical text baseline & spacing)
+                    if (typeof htmlToImage !== 'undefined' && typeof htmlToImage.toCanvas === 'function') {
+                        try {
+                            // Pre-fetch Google Fonts CSS as inline text so html-to-image never touches cross-origin document.styleSheets
+                            let embeddedFontCss = '';
+                            try {
+                                const fontSheetLink = document.querySelector('link[href*="fonts.googleapis.com"]');
+                                if (fontSheetLink && fontSheetLink.href) {
+                                    const res = await fetch(fontSheetLink.href);
+                                    if (res.ok) embeddedFontCss = await res.text();
+                                }
+                            } catch (_) {
+                                embeddedFontCss = '';
+                            }
+
+                            const nativeCanvas = await Promise.race([
+                                htmlToImage.toCanvas(clonedNode, {
+                                    pixelRatio: state.scale,
+                                    width: captureWidth,
+                                    height: captureHeight,
+                                    backgroundColor: isTransparent ? null : undefined,
+                                    cacheBust: false,
+                                    fontEmbedCSS: embeddedFontCss,
+                                    filter: (node) => {
+                                        if (node && node.tagName === 'LINK' && node.rel === 'stylesheet') {
+                                            return false;
+                                        }
+                                        return true;
+                                    }
+                                }),
+                                new Promise((_, reject) => setTimeout(() => reject(new Error('html-to-image timeout')), 8000))
+                            ]);
+
+                            if (nativeCanvas && nativeCanvas.width > 0 && nativeCanvas.height > 0) {
+                                return nativeCanvas;
+                            }
+                        } catch (htiErr) {
+                            console.warn('html-to-image fallback triggered:', htiErr);
+                        }
+                    }
+
+                    // Fallback Engine: html2canvas with preserved Google Fonts & baseline compensation
+                    if (typeof html2canvas !== 'function') {
+                        throw new Error('Image rendering engine failed to load.');
+                    }
+
+                    const renderPromise = html2canvas(clonedNode, {
+                        backgroundColor: isTransparent ? null : undefined,
+                        scale: state.scale,
+                        width: captureWidth,
+                        windowWidth: captureWidth,
+                        useCORS: true,
+                        allowTaint: false,
+                        foreignObjectRendering: false,
+                        logging: false,
+                        removeContainer: true,
+                        onclone: (clonedDoc) => {
+                            clonedDoc.querySelectorAll('link[rel="stylesheet"]').forEach((link) => {
+                                if (!link.href || !link.href.includes('fonts.googleapis.com')) {
+                                    link.remove();
+                                }
+                            });
+
+                            const safeStyle = clonedDoc.createElement('style');
+                            safeStyle.textContent = `
+                                *, *::before, *::after {
+                                    box-sizing: border-box !important;
+                                    font-kerning: none !important;
+                                    font-variant-ligatures: none !important;
+                                }
+                                .font-sans { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important; }
+                                .font-serif { font-family: 'Lora', Georgia, serif !important; }
+                                .font-mono { font-family: 'JetBrains Mono', monospace !important; }
+                                .font-rounded { font-family: 'Comfortaa', sans-serif !important; }
+                                #offscreen-export-target #chrome-title {
+                                    overflow: visible !important;
+                                    max-width: none !important;
+                                    transform: translateY(-2px) !important;
+                                }
+                                #offscreen-export-target .md-prose h1,
+                                #offscreen-export-target .md-prose h2,
+                                #offscreen-export-target .md-prose h3,
+                                #offscreen-export-target .md-prose p,
+                                #offscreen-export-target .md-prose li,
+                                #offscreen-export-target .md-prose blockquote p,
+                                #offscreen-export-target .md-prose pre code,
+                                #offscreen-export-target .md-prose th,
+                                #offscreen-export-target .md-prose td,
+                                #offscreen-export-target #card-footer span {
+                                    transform: translateY(-0.16em) !important;
+                                }
+                                #offscreen-export-target .md-prose code:not(pre code) {
+                                    display: inline-block !important;
+                                    padding: 0.05em 0.45em 0.25em 0.45em !important;
+                                    vertical-align: baseline !important;
+                                }
+                            `;
+                            clonedDoc.head.appendChild(safeStyle);
+                        }
+                    });
+
+                    const timeoutPromise = new Promise((_, reject) => {
+                        setTimeout(() => reject(new Error('Render timed out — try 1x or 2x scale.')), 10000);
+                    });
+
+                    return await Promise.race([renderPromise, timeoutPromise]);
+                } finally {
+                    if (offscreenHost.parentNode) {
+                        offscreenHost.parentNode.removeChild(offscreenHost);
+                    }
+                }
+            }
+
+            /**
+             * Tier 3 Inline Fallback Modal: Displays rendered PNG when sandbox restrictions block programmatic downloads.
+             */
+            function openFallbackModal(dataUrl, fileName, width, height) {
+                const modal = document.getElementById('fallback-modal');
+                const img = document.getElementById('fallback-preview-img');
+                const directLink = document.getElementById('fallback-direct-link');
+                const dimText = document.getElementById('fallback-dimensions-text');
+
+                img.src = dataUrl;
+                directLink.href = dataUrl;
+                directLink.download = fileName;
+                dimText.textContent = `${fileName} · ${width}×${height}px (${state.scale}x)`;
+
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+
+            function closeFallbackModal() {
+                const modal = document.getElementById('fallback-modal');
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+
+            document.getElementById('close-fallback-modal').addEventListener('click', closeFallbackModal);
+            document.getElementById('fallback-done-btn').addEventListener('click', closeFallbackModal);
+            document.getElementById('fallback-modal').addEventListener('click', (e) => {
+                if (e.target.id === 'fallback-modal') closeFallbackModal();
+            });
+
+            /**
+             * Triggers a safe browser download using both ObjectURL and DataURL fallback,
+             * and detects sandboxed iframes where <a download> is silently ignored.
+             */
+            function triggerFileDownload(blob, dataUrl, fileName) {
+                const isSandboxedIframe = (() => {
+                    try {
+                        return window.self !== window.top;
+                    } catch (_) {
+                        return true;
+                    }
+                })();
+
+                let objectUrl = null;
+                try {
+                    objectUrl = URL.createObjectURL(blob);
+                } catch (_) {
+                    objectUrl = null;
+                }
+
+                const link = document.createElement('a');
+                link.style.display = 'none';
+                link.download = fileName;
+                link.href = objectUrl || dataUrl;
+                link.rel = 'noopener';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+
+                if (objectUrl) {
+                    setTimeout(() => URL.revokeObjectURL(objectUrl), 5000);
+                }
+
+                return isSandboxedIframe;
+            }
+
+            /**
+             * Multi-Tier PNG Export Handler
+             */
+            let isExporting = false;
+            async function handleDownloadPNG() {
+                if (isExporting) return;
+                isExporting = true;
+
+                const downloadBtn = document.getElementById('download-btn');
+                const originalBtnHtml = downloadBtn.innerHTML;
+                downloadBtn.disabled = true;
+                downloadBtn.classList.add('opacity-70', 'cursor-wait');
+                downloadBtn.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i><span>Rendering...</span>`;
+
+                showToast(`Rendering ${state.scale}x PNG...`, 'loading');
+
+                try {
+                    const canvas = await generateCanvas();
+                    const { blob, dataUrl } = await canvasToSafeBlobAndDataUrl(canvas);
+                    const cleanName = (state.filename.trim() || 'marksnap-export').replace(/\.png$/i, '');
+                    const fileName = `${cleanName}.png`;
+
+                    // Android WebView bridge check if present
+                    if (typeof AndroidFunction !== 'undefined' && typeof AndroidFunction.saveBlob === 'function') {
+                        AndroidFunction.saveBlob(dataUrl, fileName);
+                        showToast(`Saved ${fileName} (${canvas.width}×${canvas.height}px)`, 'success');
+                        return;
+                    }
+
+                    // Mobile Web Share API (only on touch devices)
+                    const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+                    if (isTouchDevice && navigator.share && navigator.canShare) {
+                        try {
+                            const file = new File([blob], fileName, { type: 'image/png' });
+                            if (navigator.canShare({ files: [file] })) {
+                                await navigator.share({
+                                    files: [file],
+                                    title: fileName
+                                });
+                                showToast(`Shared ${fileName} (${canvas.width}×${canvas.height}px)`, 'success');
+                                return;
+                            }
+                        } catch (shareErr) {
+                            if (shareErr && shareErr.name === 'AbortError') {
+                                showToast('Share cancelled', 'error');
+                                return;
+                            }
+                            // Fall through to standard download
+                        }
+                    }
+
+                    // Attempt standard browser download
+                    const inIframe = triggerFileDownload(blob, dataUrl, fileName);
+
+                    if (inIframe) {
+                        openFallbackModal(dataUrl, fileName, canvas.width, canvas.height);
+                        showToast(`Rendered ${fileName} (${canvas.width}×${canvas.height}px)`, 'success');
+                    } else {
+                        showToast(`Downloaded ${fileName} (${canvas.width}×${canvas.height}px)`, 'success');
+                    }
+                } catch (err) {
+                    console.error('PNG Export Error:', err);
+                    showToast(err.message || 'Failed to export PNG. Please try again.', 'error');
+                } finally {
+                    isExporting = false;
+                    downloadBtn.disabled = false;
+                    downloadBtn.classList.remove('opacity-70', 'cursor-wait');
+                    downloadBtn.innerHTML = originalBtnHtml;
+                }
+            }
+
+            /**
+             * Copy PNG to Clipboard with automatic fallback to Preview Modal if ClipboardItem is blocked by iframe policy.
+             */
+            async function handleCopyPNG() {
+                showToast('Rendering PNG for clipboard...', 'loading');
+                try {
+                    const canvas = await generateCanvas();
+                    const { blob, dataUrl } = await canvasToSafeBlobAndDataUrl(canvas);
+                    const cleanName = (state.filename.trim() || 'marksnap-export').replace(/\.png$/i, '');
+                    const fileName = `${cleanName}.png`;
+
+                    if (navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof ClipboardItem !== 'undefined') {
+                        try {
+                            await navigator.clipboard.write([
+                                new ClipboardItem({ 'image/png': blob })
+                            ]);
+                            showToast(`Copied PNG to clipboard! (${canvas.width}×${canvas.height}px)`, 'success');
+                            return;
+                        } catch (clipErr) {
+                            console.warn('Clipboard write blocked by permissions policy, opening fallback preview:', clipErr);
+                        }
+                    }
+
+                    // Fallback to Tier 3 modal so user can right-click / long-press "Copy Image"
+                    openFallbackModal(dataUrl, fileName, canvas.width, canvas.height);
+                    showToast('Right-click or long-press image to copy', 'success');
+                } catch (err) {
+                    console.error('Copy PNG Error:', err);
+                    showToast('Could not render image for clipboard.', 'error');
+                }
+            }
+
+            // ==========================================
+            // 7. MARKDOWN QUICK-INSERT TOOLBAR LOGIC
+            // ==========================================
+            function insertMarkdownSnippet(type) {
+                const start = markdownInput.selectionStart;
+                const end = markdownInput.selectionEnd;
+                const selected = markdownInput.value.substring(start, end);
+                let replacement = '';
+                let cursorOffset = 0;
+
+                switch (type) {
+                    case 'bold':
+                        replacement = `**${selected || 'bold text'}**`;
+                        cursorOffset = selected ? replacement.length : 2;
+                        break;
+                    case 'italic':
+                        replacement = `*${selected || 'italic text'}*`;
+                        cursorOffset = selected ? replacement.length : 1;
+                        break;
+                    case 'heading':
+                        replacement = `\n## ${selected || 'Section Heading'}\n`;
+                        cursorOffset = replacement.length;
+                        break;
+                    case 'code':
+                        replacement = `\n\`\`\`javascript\n${selected || 'const greeting = "Hello World";'}\n\`\`\`\n`;
+                        cursorOffset = replacement.length;
+                        break;
+                    case 'quote':
+                        replacement = `\n> ${selected || 'Inspiring quote goes here.'}\n`;
+                        cursorOffset = replacement.length;
+                        break;
+                    case 'list':
+                        replacement = `\n- ${selected || 'First item'}\n- Second item\n`;
+                        cursorOffset = replacement.length;
+                        break;
+                    case 'task':
+                        replacement = `\n- [x] ${selected || 'Completed task'}\n- [ ] Pending task\n`;
+                        cursorOffset = replacement.length;
+                        break;
+                    case 'table':
+                        replacement = `\n| Feature | Status |\n| :--- | :--- |\n| Export | Ready |\n`;
+                        cursorOffset = replacement.length;
+                        break;
+                }
+
+                markdownInput.focus();
+                markdownInput.setRangeText(replacement, start, end, 'end');
+                if (!selected && (type === 'bold' || type === 'italic')) {
+                    markdownInput.setSelectionRange(start + cursorOffset, start + replacement.length - cursorOffset);
+                }
+                renderMarkdown();
+            }
+
+            document.querySelectorAll('.md-tool-btn').forEach(btn => {
+                btn.addEventListener('click', () => insertMarkdownSnippet(btn.dataset.md));
+            });
+
+            document.getElementById('load-sample-btn').addEventListener('click', () => {
+                markdownInput.value = SAMPLE_MARKDOWN;
+                renderMarkdown();
+                showToast('Sample Markdown loaded', 'success');
+            });
+
+            document.getElementById('clear-editor-btn').addEventListener('click', () => {
+                markdownInput.value = '';
+                markdownInput.focus();
+                renderMarkdown();
+            });
+
+            // ==========================================
+            // 8. CUSTOMIZATION CONTROLS EVENT BINDINGS
+            // ==========================================
+            markdownInput.addEventListener('input', renderMarkdown);
+
+            // Theme Buttons
+            document.querySelectorAll('.theme-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.theme-btn').forEach(b => {
+                        b.classList.remove('active', 'border-indigo-500');
+                        b.classList.add('border-zinc-800');
+                    });
+                    btn.classList.add('active', 'border-indigo-500');
+                    btn.classList.remove('border-zinc-800');
+                    state.theme = btn.dataset.theme;
+                    applyStyles();
+                });
+            });
+
+            // Backdrop Swatches
+            document.querySelectorAll('.bg-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.bg-btn').forEach(b => b.classList.remove('active', 'ring-2', 'ring-white'));
+                    btn.classList.add('active', 'ring-2', 'ring-white');
+                    state.backdrop = btn.dataset.bg;
+                    document.getElementById('backdrop-name').textContent = btn.dataset.name;
+                    applyStyles();
+                });
+            });
+
+            // Custom Color Picker
+            document.getElementById('custom-bg-picker').addEventListener('input', (e) => {
+                document.querySelectorAll('.bg-btn').forEach(b => b.classList.remove('active', 'ring-2', 'ring-white'));
+                state.backdrop = e.target.value;
+                document.getElementById('backdrop-name').textContent = e.target.value.toUpperCase();
+                applyStyles();
+            });
+
+            // Padding & Radius Sliders
+            document.getElementById('padding-slider').addEventListener('input', (e) => {
+                state.padding = parseInt(e.target.value, 10);
+                document.getElementById('padding-val').textContent = `${state.padding}px`;
+                applyStyles();
+            });
+
+            document.getElementById('radius-slider').addEventListener('input', (e) => {
+                state.radius = parseInt(e.target.value, 10);
+                document.getElementById('radius-val').textContent = `${state.radius}px`;
+                applyStyles();
+            });
+
+            // Typography Controls
+            document.getElementById('font-family-select').addEventListener('change', (e) => {
+                state.fontFamily = e.target.value;
+                applyStyles();
+            });
+
+            document.getElementById('fontsize-slider').addEventListener('input', (e) => {
+                state.fontSize = parseInt(e.target.value, 10);
+                document.getElementById('fontsize-val').textContent = `${state.fontSize}px`;
+                applyStyles();
+            });
+
+            document.getElementById('lineheight-slider').addEventListener('input', (e) => {
+                state.lineHeight = parseFloat(e.target.value);
+                document.getElementById('lineheight-val').textContent = state.lineHeight.toFixed(2);
+                applyStyles();
+            });
+
+            // Window Chrome & Footer Controls
+            document.getElementById('chrome-style-select').addEventListener('change', (e) => {
+                state.chromeStyle = e.target.value;
+                document.getElementById('chrome-title-input-wrap').style.display = state.chromeStyle === 'none' ? 'none' : 'block';
+                applyStyles();
+            });
+
+            document.getElementById('chrome-title-input').addEventListener('input', (e) => {
+                state.chromeTitle = e.target.value;
+                applyStyles();
+            });
+
+            document.getElementById('footer-toggle').addEventListener('change', (e) => {
+                state.showFooter = e.target.checked;
+                document.getElementById('footer-inputs-wrap').style.display = state.showFooter ? 'grid' : 'none';
+                applyStyles();
+            });
+
+            document.getElementById('footer-author-input').addEventListener('input', (e) => {
+                state.footerAuthor = e.target.value;
+                applyStyles();
+            });
+
+            document.getElementById('footer-date-input').addEventListener('input', (e) => {
+                state.footerDate = e.target.value;
+                applyStyles();
+            });
+
+            // Width Presets & Custom Width
+            const widthInput = document.getElementById('width-input');
+            document.querySelectorAll('.width-preset-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.width-preset-btn').forEach(b => {
+                        b.classList.remove('active', 'bg-indigo-600/20', 'border-indigo-500', 'text-indigo-300', 'font-semibold');
+                        b.classList.add('bg-studio-850', 'border-zinc-800');
+                    });
+                    btn.classList.add('active', 'bg-indigo-600/20', 'border-indigo-500', 'text-indigo-300', 'font-semibold');
+                    btn.classList.remove('bg-studio-850', 'border-zinc-800');
+                    
+                    state.width = parseInt(btn.dataset.width, 10);
+                    widthInput.value = state.width;
+                    applyStyles();
+                    autoFitZoom();
+                });
+            });
+
+            widthInput.addEventListener('input', (e) => {
+                const val = parseInt(e.target.value, 10);
+                if (val >= 300 && val <= 2500) {
+                    state.width = val;
+                    applyStyles();
+                }
+            });
+
+            // Sync Top Header Scale & Drawer Scale
+            const headerScale = document.getElementById('header-scale-select');
+            const drawerScale = document.getElementById('drawer-scale-select');
+            headerScale.addEventListener('change', (e) => {
+                state.scale = parseInt(e.target.value, 10);
+                drawerScale.value = e.target.value;
+            });
+            drawerScale.addEventListener('change', (e) => {
+                state.scale = parseInt(e.target.value, 10);
+                headerScale.value = e.target.value;
+            });
+
+            // Filename
+            document.getElementById('filename-input').addEventListener('input', (e) => {
+                state.filename = e.target.value;
+            });
+
+            // Reset Styles Button
+            document.getElementById('reset-styles-btn').addEventListener('click', () => {
+                state.theme = 'crisp-light';
+                state.backdrop = 'linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%)';
+                state.padding = 48;
+                state.radius = 16;
+                state.fontFamily = 'font-sans';
+                state.fontSize = 16;
+                state.lineHeight = 1.65;
+                state.chromeStyle = 'macos';
+                state.width = 800;
+
+                document.getElementById('padding-slider').value = 48;
+                document.getElementById('padding-val').textContent = '48px';
+                document.getElementById('radius-slider').value = 16;
+                document.getElementById('radius-val').textContent = '16px';
+                document.getElementById('font-family-select').value = 'font-sans';
+                document.getElementById('fontsize-slider').value = 16;
+                document.getElementById('fontsize-val').textContent = '16px';
+                document.getElementById('lineheight-slider').value = 1.65;
+                document.getElementById('lineheight-val').textContent = '1.65';
+                document.getElementById('chrome-style-select').value = 'macos';
+                widthInput.value = 800;
+
+                document.querySelector('.theme-btn[data-theme="crisp-light"]').click();
+                document.querySelectorAll('.bg-btn')[1].click();
+                applyStyles();
+                autoFitZoom();
+                showToast('Appearance reset to default', 'success');
+            });
+
+            // ==========================================
+            // 9. CANVAS STAGE ZOOM CONTROLS
+            // ==========================================
+            function setZoom(newZoom) {
+                state.zoom = Math.max(0.35, Math.min(1.5, newZoom));
+                zoomWrapper.style.transform = `scale(${state.zoom})`;
+                zoomLevelDisplay.textContent = `${Math.round(state.zoom * 100)}%`;
+            }
+
+            function autoFitZoom() {
+                const stage = document.getElementById('stage-scroll-area');
+                if (!stage || stage.clientWidth === 0) return;
+                const availableWidth = stage.clientWidth - 64;
+                if (state.width > availableWidth) {
+                    setZoom(availableWidth / state.width);
+                } else {
+                    setZoom(1);
+                }
+            }
+
+            document.getElementById('zoom-in-btn').addEventListener('click', () => setZoom(state.zoom + 0.1));
+            document.getElementById('zoom-out-btn').addEventListener('click', () => setZoom(state.zoom - 0.1));
+            document.getElementById('zoom-reset-btn').addEventListener('click', autoFitZoom);
+            window.addEventListener('resize', autoFitZoom);
+
+            // ==========================================
+            // 10. MOBILE NAVIGATION TABS
+            // ==========================================
+            const paneEditor = document.getElementById('pane-editor');
+            const panePreview = document.getElementById('pane-preview');
+            const paneStyle = document.getElementById('pane-style');
+            const tabEditor = document.getElementById('tab-editor');
+            const tabPreview = document.getElementById('tab-preview');
+            const tabStyle = document.getElementById('tab-style');
+
+            function switchMobileTab(activeTab) {
+                if (window.innerWidth >= 1024) return;
+                [paneEditor, panePreview, paneStyle].forEach(p => {
+                    p.classList.add('hidden');
+                    p.classList.remove('flex');
+                });
+                [tabEditor, tabPreview, tabStyle].forEach(t => {
+                    t.classList.remove('bg-zinc-700', 'text-white');
+                    t.classList.add('text-zinc-400');
+                });
+
+                if (activeTab === 'editor') {
+                    paneEditor.classList.remove('hidden');
+                    paneEditor.classList.add('flex');
+                    tabEditor.classList.add('bg-zinc-700', 'text-white');
+                    tabEditor.classList.remove('text-zinc-400');
+                } else if (activeTab === 'preview') {
+                    panePreview.classList.remove('hidden');
+                    panePreview.classList.add('flex');
+                    tabPreview.classList.add('bg-zinc-700', 'text-white');
+                    tabPreview.classList.remove('text-zinc-400');
+                    autoFitZoom();
+                } else if (activeTab === 'style') {
+                    paneStyle.classList.remove('hidden');
+                    paneStyle.classList.add('flex');
+                    tabStyle.classList.add('bg-zinc-700', 'text-white');
+                    tabStyle.classList.remove('text-zinc-400');
+                }
+            }
+
+            tabEditor.addEventListener('click', () => switchMobileTab('editor'));
+            tabPreview.addEventListener('click', () => switchMobileTab('preview'));
+            tabStyle.addEventListener('click', () => switchMobileTab('style'));
+
+            // ==========================================
+            // 11. EXPORT BUTTONS & KEYBOARD SHORTCUTS
+            // ==========================================
+            document.getElementById('download-btn').addEventListener('click', handleDownloadPNG);
+            document.getElementById('copy-img-btn').addEventListener('click', handleCopyPNG);
+
+            document.addEventListener('keydown', (e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                    e.preventDefault();
+                    handleDownloadPNG();
+                }
+            });
+
+            // Initial Boot
+            renderMarkdown();
+            applyStyles();
+            setTimeout(autoFitZoom, 50);
+        });
+    </script>
+</body>
+</html>
