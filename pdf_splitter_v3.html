@@ -1,0 +1,2220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Splitter — Precision Client-Side PDF Tool</title>
+    <link rel="icon" type="image/svg+xml" href="/vectoria-ascii.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;600;700&family=JetBrains+Mono:wght@400;600&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    
+    <!-- Core Libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+    <!-- Prevent Theme Flash -->
+    <script>
+        (function () {
+            const saved = localStorage.getItem('nyx_pdf_splitter_theme');
+            const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            if (saved === 'dark' || (!saved && prefersDark)) {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            }
+        })();
+    </script>
+
+    <style>
+        :root {
+            --bg: #f6f7f9;
+            --surface: #ffffff;
+            --surface-alt: #f0f2f5;
+            --surface-hover: #e2e8f0;
+            --primary: #111215;
+            --primary-contrast: #ffffff;
+            --primary-hover: #2a2d34;
+            --gold: #d4a32b;
+            --gold-hover: #e5b336;
+            --gold-soft: rgba(212, 163, 43, 0.14);
+            --accent: #e11d48;
+            --accent-soft: rgba(225, 29, 72, 0.1);
+            --split: #7c3aed;
+            --split-hover: #6d28d9;
+            --split-soft: rgba(124, 58, 237, 0.12);
+            --success: #059669;
+            --error: #dc2626;
+            --text: #18181b;
+            --text-muted: #64748b;
+            --border: #e2e8f0;
+            --border-strong: #cbd5e1;
+            --thumb-bg: #f8fafc;
+            --modal-canvas-bg: #cbd5e1;
+            --dock-bg: #111215;
+            --dock-text: #ffffff;
+            --dock-border: rgba(255, 255, 255, 0.14);
+            --radius-sm: 8px;
+            --radius-md: 14px;
+            --radius-lg: 20px;
+            --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.04);
+            --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.08);
+            --shadow-dock: 0 12px 40px rgba(17, 18, 21, 0.25);
+            --transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+            --grid-min: 160px;
+        }
+
+        [data-theme="dark"] {
+            --bg: #0b0c0e;
+            --surface: #14161a;
+            --surface-alt: #1c1f26;
+            --surface-hover: #262a34;
+            --primary: #f4f4f5;
+            --primary-contrast: #111215;
+            --primary-hover: #ffffff;
+            --gold: #eab308;
+            --gold-hover: #facc15;
+            --gold-soft: rgba(234, 179, 8, 0.14);
+            --accent: #fb7185;
+            --accent-soft: rgba(251, 113, 133, 0.14);
+            --split: #a78bfa;
+            --split-hover: #8b5cf6;
+            --split-soft: rgba(167, 139, 250, 0.16);
+            --success: #34d399;
+            --error: #f87171;
+            --text: #f1f5f9;
+            --text-muted: #94a3b8;
+            --border: #272b36;
+            --border-strong: #373d4d;
+            --thumb-bg: #0f1115;
+            --modal-canvas-bg: #090a0d;
+            --dock-bg: #181b22;
+            --dock-text: #f8fafc;
+            --dock-border: rgba(255, 255, 255, 0.12);
+            --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.35);
+            --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.55);
+            --shadow-dock: 0 14px 44px rgba(0, 0, 0, 0.7);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: 'Montserrat', sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            line-height: 1.5;
+            min-height: 100vh;
+            padding: 24px 20px 140px;
+            transition: background-color 0.25s ease, color 0.25s ease;
+        }
+
+        h1, h2, h3, .brand-font {
+            font-family: 'Comfortaa', cursive;
+        }
+
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .container {
+            max-width: 1320px;
+            margin: 0 auto;
+        }
+
+        /* Top Bar */
+        header {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 24px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .brand-icon {
+            width: 44px;
+            height: 44px;
+            background: #111215;
+            color: var(--gold);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            display: grid;
+            place-items: center;
+            font-size: 1.25rem;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .brand h1 {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--text);
+            letter-spacing: -0.02em;
+        }
+
+        .brand p {
+            font-size: 0.82rem;
+            color: var(--text-muted);
+        }
+
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .privacy-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            padding: 8px 14px;
+            border-radius: 999px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: var(--text-muted);
+        }
+
+        .privacy-badge i {
+            color: var(--success);
+        }
+
+        .theme-toggle {
+            width: 38px;
+            height: 38px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text);
+            display: grid;
+            place-items: center;
+            cursor: pointer;
+            font-size: 0.95rem;
+            transition: var(--transition);
+        }
+
+        .theme-toggle:hover {
+            border-color: var(--gold);
+            color: var(--gold);
+            transform: translateY(-1px);
+        }
+
+        /* Cards & Buttons */
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow-sm);
+            padding: 28px;
+            margin-bottom: 24px;
+            transition: background-color 0.25s ease, border-color 0.25s ease;
+        }
+
+        .btn {
+            font-family: 'Montserrat', sans-serif;
+            background: var(--primary);
+            color: var(--primary-contrast);
+            border: 1px solid transparent;
+            padding: 10px 18px;
+            border-radius: var(--radius-sm);
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            transition: var(--transition);
+            white-space: nowrap;
+        }
+
+        .btn:hover:not(:disabled) {
+            background: var(--primary-hover);
+            transform: translateY(-1px);
+        }
+
+        .btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        .btn-outline {
+            background: var(--surface);
+            color: var(--text);
+            border-color: var(--border);
+        }
+
+        .btn-outline:hover:not(:disabled) {
+            background: var(--surface-alt);
+            border-color: var(--border-strong);
+        }
+
+        .btn-outline.active {
+            background: var(--primary);
+            color: var(--primary-contrast);
+            border-color: var(--primary);
+        }
+
+        .btn-split {
+            background: var(--split);
+            color: #ffffff;
+        }
+
+        .btn-split:hover:not(:disabled) {
+            background: var(--split-hover);
+        }
+
+        /* Upload Dropzone */
+        .upload-area {
+            border: 2px dashed var(--border-strong);
+            border-radius: var(--radius-md);
+            padding: 64px 24px;
+            text-align: center;
+            cursor: pointer;
+            transition: var(--transition);
+            background: var(--surface-alt);
+        }
+
+        .upload-area:hover,
+        .upload-area.dragover {
+            border-color: var(--gold);
+            background: var(--gold-soft);
+        }
+
+        .upload-icon {
+            width: 64px;
+            height: 64px;
+            margin: 0 auto 16px;
+            border-radius: 50%;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            color: var(--text);
+            display: grid;
+            place-items: center;
+            font-size: 1.75rem;
+            transition: var(--transition);
+        }
+
+        .upload-area:hover .upload-icon {
+            background: #111215;
+            color: var(--gold);
+            border-color: var(--gold);
+            transform: scale(1.06);
+        }
+
+        .upload-area h2 {
+            font-size: 1.2rem;
+            margin-bottom: 6px;
+        }
+
+        .upload-area p {
+            color: var(--text-muted);
+            font-size: 0.88rem;
+            margin-bottom: 20px;
+        }
+
+        input[type="file"] {
+            display: none;
+        }
+
+        /* Status & Progress */
+        .status-bar {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 12px 16px;
+            border-radius: var(--radius-sm);
+            font-size: 0.85rem;
+            font-weight: 500;
+            margin-top: 16px;
+        }
+
+        .status-bar.show { display: flex; }
+        .status-bar.info { background: rgba(59, 130, 246, 0.12); color: #3b82f6; border: 1px solid rgba(59, 130, 246, 0.3); }
+        .status-bar.success { background: rgba(16, 185, 129, 0.12); color: var(--success); border: 1px solid rgba(16, 185, 129, 0.3); }
+        .status-bar.error { background: rgba(239, 68, 68, 0.12); color: var(--error); border: 1px solid rgba(239, 68, 68, 0.3); }
+
+        .progress-track {
+            display: none;
+            height: 6px;
+            background: var(--surface-alt);
+            border-radius: 999px;
+            overflow: hidden;
+            margin-top: 12px;
+        }
+
+        .progress-track.show { display: block; }
+
+        .progress-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, var(--split), var(--gold));
+            transition: width 0.25s ease;
+        }
+
+        /* Workspace Header & Stats */
+        .workspace {
+            display: none;
+        }
+
+        .workspace.show {
+            display: block;
+        }
+
+        .file-meta-bar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            padding-bottom: 20px;
+            margin-bottom: 20px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .file-title-group {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex: 1;
+            min-width: 240px;
+        }
+
+        .file-badge {
+            background: rgba(225, 29, 72, 0.14);
+            color: var(--accent);
+            padding: 8px 12px;
+            border-radius: var(--radius-sm);
+            font-weight: 700;
+            font-size: 0.8rem;
+            flex-shrink: 0;
+        }
+
+        .filename-editor {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 4px 10px;
+            max-width: 340px;
+            width: 100%;
+            transition: var(--transition);
+        }
+
+        .filename-editor:focus-within {
+            border-color: var(--gold);
+        }
+
+        .filename-editor input {
+            background: transparent;
+            border: none;
+            color: var(--text);
+            font-family: 'Montserrat', sans-serif;
+            font-weight: 600;
+            font-size: 0.92rem;
+            width: 100%;
+            outline: none;
+        }
+
+        .filename-editor span {
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+
+        .file-stats {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .stat-pill {
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            padding: 6px 12px;
+            border-radius: 999px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: var(--text);
+        }
+
+        .stat-pill span {
+            color: var(--split);
+            font-weight: 700;
+        }
+
+        /* Controls Grid */
+        .controls-grid {
+            display: grid;
+            grid-template-columns: 1.15fr 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .control-box {
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            padding: 16px;
+            border-radius: var(--radius-md);
+        }
+
+        .control-label {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 0.76rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--text-muted);
+            margin-bottom: 10px;
+        }
+
+        .btn-group {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .btn-group .btn {
+            flex: 1;
+            min-width: 105px;
+            padding: 8px 12px;
+            font-size: 0.8rem;
+        }
+
+        .split-every-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .split-every-row input {
+            width: 68px;
+            padding: 8px 10px;
+            background: var(--surface);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 600;
+            font-size: 0.85rem;
+            text-align: center;
+        }
+
+        /* Part Manifest Strip */
+        .manifest-panel {
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            padding: 12px 16px;
+            margin-bottom: 20px;
+            display: none;
+        }
+
+        .manifest-panel.show {
+            display: block;
+        }
+
+        .manifest-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 0.76rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--text-muted);
+            margin-bottom: 8px;
+        }
+
+        .manifest-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            max-height: 92px;
+            overflow-y: auto;
+        }
+
+        .manifest-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            padding: 4px 10px;
+            border-radius: 6px;
+            font-size: 0.76rem;
+            font-weight: 600;
+        }
+
+        .manifest-chip strong {
+            color: var(--split);
+        }
+
+        /* Grid Toolbar */
+        .toolbar-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .helper-hint {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        .helper-hint kbd {
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 1px 6px;
+            font-size: 0.75rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 600;
+            color: var(--text);
+        }
+
+        .toolbar-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .density-group {
+            display: inline-flex;
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 2px;
+        }
+
+        .density-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            padding: 5px 9px;
+            border-radius: 6px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: var(--transition);
+        }
+
+        .density-btn.active {
+            background: var(--surface);
+            color: var(--text);
+            box-shadow: var(--shadow-sm);
+        }
+
+        /* Thumbnail Grid */
+        .page-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(var(--grid-min), 1fr));
+            gap: 18px;
+        }
+
+        .page-card {
+            position: relative;
+            background: var(--surface);
+            border: 2px solid var(--border);
+            border-radius: var(--radius-md);
+            padding: 8px;
+            cursor: pointer;
+            transition: var(--transition);
+            user-select: none;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .page-card:hover {
+            border-color: var(--border-strong);
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-md);
+        }
+
+        .page-card.selected {
+            border-color: var(--accent);
+            background: var(--accent-soft);
+        }
+
+        /* Visual Cut Line after a Split Point */
+        .page-card.has-split::after {
+            content: '\f0c4  CUT AFTER';
+            font-family: 'Font Awesome 6 Free', 'Montserrat', sans-serif;
+            font-weight: 900;
+            position: absolute;
+            top: 50%;
+            right: -14px;
+            transform: translateY(-50%) rotate(90deg);
+            background: var(--split);
+            color: #ffffff;
+            font-size: 0.62rem;
+            letter-spacing: 0.05em;
+            padding: 3px 8px;
+            border-radius: 999px;
+            z-index: 10;
+            box-shadow: 0 2px 8px rgba(124, 58, 237, 0.45);
+            pointer-events: none;
+        }
+
+        .page-card.has-split {
+            border-right: 3px dashed var(--split);
+        }
+
+        .thumb-wrapper {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 1 / 1.414;
+            background: var(--thumb-bg);
+            border-radius: 6px;
+            overflow: hidden;
+            display: grid;
+            place-items: center;
+            border: 1px solid var(--border);
+        }
+
+        .thumb-wrapper canvas {
+            max-width: 100%;
+            max-height: 100%;
+            width: auto;
+            height: auto;
+            object-fit: contain;
+            display: block;
+            transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+            animation: fadeInThumb 0.18s ease-out;
+        }
+
+        @keyframes fadeInThumb {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .thumb-loader {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.72rem;
+            color: var(--text-muted);
+        }
+
+        .thumb-spinner {
+            width: 18px;
+            height: 18px;
+            border: 2px solid var(--border-strong);
+            border-top-color: var(--gold);
+            border-radius: 50%;
+            animation: spin 0.75s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Card Badges & Quick Actions */
+        .page-top-bar {
+            position: absolute;
+            top: 6px;
+            left: 6px;
+            right: 6px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 5;
+            pointer-events: none;
+        }
+
+        .check-badge {
+            width: 24px;
+            height: 24px;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.92);
+            border: 1.5px solid #cbd5e1;
+            display: grid;
+            place-items: center;
+            font-size: 0.75rem;
+            color: transparent;
+            transition: var(--transition);
+        }
+
+        .page-card.selected .check-badge {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: #ffffff;
+        }
+
+        .chunk-tag {
+            font-size: 0.68rem;
+            font-weight: 700;
+            padding: 2px 7px;
+            border-radius: 999px;
+            background: rgba(17, 18, 21, 0.85);
+            color: #ffffff;
+            backdrop-filter: blur(4px);
+        }
+
+        .rotation-tag {
+            position: absolute;
+            bottom: 6px;
+            right: 6px;
+            font-size: 0.65rem;
+            font-weight: 700;
+            padding: 2px 6px;
+            border-radius: 4px;
+            background: var(--gold);
+            color: #111215;
+            z-index: 5;
+            display: none;
+        }
+
+        .page-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-top: 8px;
+            padding: 0 2px;
+        }
+
+        .page-num-label {
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: var(--text);
+        }
+
+        .card-mini-actions {
+            display: flex;
+            gap: 4px;
+        }
+
+        .mini-btn {
+            width: 26px;
+            height: 26px;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text-muted);
+            display: grid;
+            place-items: center;
+            font-size: 0.72rem;
+            cursor: pointer;
+            transition: var(--transition);
+        }
+
+        .mini-btn:hover {
+            background: var(--primary);
+            color: var(--primary-contrast);
+            border-color: var(--primary);
+        }
+
+        .mini-btn.split-active {
+            background: var(--split);
+            color: #ffffff;
+            border-color: var(--split);
+        }
+
+        /* Floating Action Dock */
+        .floating-dock {
+            position: fixed;
+            bottom: 22px;
+            left: 50%;
+            transform: translateX(-50%) translateY(120%);
+            opacity: 0;
+            pointer-events: none;
+            background: var(--dock-bg);
+            color: var(--dock-text);
+            border: 1px solid var(--dock-border);
+            padding: 10px 14px;
+            border-radius: 16px;
+            box-shadow: var(--shadow-dock);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            z-index: 100;
+            transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+            max-width: calc(100vw - 24px);
+        }
+
+        .floating-dock.show {
+            transform: translateX(-50%) translateY(0);
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .dock-input-group {
+            display: flex;
+            align-items: center;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            border-radius: 10px;
+            padding: 3px;
+        }
+
+        .dock-input-group input {
+            background: transparent;
+            border: none;
+            color: #ffffff;
+            padding: 7px 10px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.8rem;
+            width: 155px;
+            outline: none;
+        }
+
+        .dock-input-group input::placeholder {
+            color: rgba(255, 255, 255, 0.45);
+        }
+
+        .dock-apply-btn {
+            background: rgba(255, 255, 255, 0.16);
+            color: #ffffff;
+            border: none;
+            padding: 7px 12px;
+            border-radius: 7px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: var(--transition);
+        }
+
+        .dock-apply-btn:hover {
+            background: rgba(255, 255, 255, 0.28);
+        }
+
+        .dock-divider {
+            width: 1px;
+            height: 28px;
+            background: rgba(255, 255, 255, 0.15);
+        }
+
+        .dock-icon-btn {
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            border: none;
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+            display: grid;
+            place-items: center;
+            cursor: pointer;
+            font-size: 0.95rem;
+            transition: var(--transition);
+        }
+
+        .dock-icon-btn:hover {
+            background: rgba(255, 255, 255, 0.22);
+            transform: translateY(-1px);
+        }
+
+        .dock-icon-btn.danger:hover {
+            background: #dc2626;
+        }
+
+        .dock-export-btn {
+            background: var(--gold);
+            color: #111215;
+            border: none;
+            padding: 10px 18px;
+            border-radius: 10px;
+            font-family: 'Montserrat', sans-serif;
+            font-weight: 700;
+            font-size: 0.85rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: var(--transition);
+            white-space: nowrap;
+        }
+
+        .dock-export-btn:hover:not(:disabled) {
+            background: var(--gold-hover);
+            transform: translateY(-1px);
+        }
+
+        .dock-export-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        /* Toast Notification */
+        .toast {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: var(--dock-bg);
+            color: #ffffff;
+            border: 1px solid var(--dock-border);
+            padding: 12px 16px;
+            border-radius: 12px;
+            box-shadow: var(--shadow-dock);
+            font-size: 0.84rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            z-index: 300;
+            transform: translateY(-140%);
+            opacity: 0;
+            transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+            max-width: 360px;
+        }
+
+        .toast.show {
+            transform: translateY(0);
+            opacity: 1;
+        }
+
+        .toast.error i { color: #f87171; }
+        .toast.success i { color: #34d399; }
+
+        /* Lightbox Modal for Page Preview */
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(9, 10, 13, 0.85);
+            backdrop-filter: blur(6px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            z-index: 200;
+        }
+
+        .modal-backdrop.show {
+            display: flex;
+        }
+
+        .modal-box {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-lg);
+            width: min(940px, 95vw);
+            height: 90vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.65);
+        }
+
+        .modal-header {
+            padding: 14px 20px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-shrink: 0;
+            flex-wrap: wrap;
+        }
+
+        .modal-nav-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .modal-body {
+            flex: 1;
+            padding: 24px;
+            overflow: auto;
+            display: flex;
+            align-items: flex-start;
+            justify-content: center;
+            background: var(--modal-canvas-bg);
+        }
+
+        .modal-body canvas {
+            max-width: 100%;
+            height: auto;
+            box-shadow: var(--shadow-md);
+            background: #ffffff;
+            border-radius: 4px;
+        }
+
+        .modal-status {
+            margin: auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+            color: var(--text-muted);
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+
+        @media (max-width: 860px) {
+            .controls-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 640px) {
+            .floating-dock {
+                flex-wrap: wrap;
+                justify-content: center;
+                padding: 10px;
+                border-radius: 14px;
+            }
+            .dock-divider { display: none; }
+            .dock-input-group { width: 100%; }
+            .dock-input-group input { flex: 1; }
+            .page-grid {
+                grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+                gap: 12px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="brand">
+                <div class="brand-icon"><i class="fas fa-scissors"></i></div>
+                <div>
+                    <h1>PDF Splitter</h1>
+                    <p>Extract pages, insert cut points & bundle parts offline</p>
+                </div>
+            </div>
+            <div class="header-actions">
+                <div class="privacy-badge">
+                    <i class="fas fa-shield-halved"></i>
+                    100% Client-Side
+                </div>
+                <button type="button" class="theme-toggle" id="themeToggleBtn" title="Toggle Dark/Light Theme" aria-label="Toggle theme">
+                    <i class="fas fa-moon" id="themeIcon"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- Upload Section -->
+        <section class="card" id="uploadCard">
+            <div class="upload-area" id="uploadArea">
+                <div class="upload-icon">
+                    <i class="fas fa-file-pdf"></i>
+                </div>
+                <h2>Drop your PDF here</h2>
+                <p>Lossless vector splitting, page rotation, or custom DPI raster export</p>
+                <button type="button" class="btn" id="chooseFileBtn">
+                    <i class="fas fa-folder-open"></i> Choose PDF File
+                </button>
+                <input type="file" id="fileInput" accept="application/pdf,.pdf">
+            </div>
+
+            <div class="status-bar" id="statusBar">
+                <span id="statusText"></span>
+            </div>
+            <div class="progress-track" id="progressTrack">
+                <div class="progress-fill" id="progressFill"></div>
+            </div>
+        </section>
+
+        <!-- Workspace Section -->
+        <section class="card workspace" id="workspace">
+            <div class="file-meta-bar">
+                <div class="file-title-group">
+                    <span class="file-badge">PDF</span>
+                    <div style="flex: 1;">
+                        <div class="filename-editor" title="Edit output base filename">
+                            <input type="text" id="outputBaseName" value="document" spellcheck="false">
+                            <span>.pdf</span>
+                        </div>
+                        <span id="docSubMeta" style="font-size: 0.78rem; color: var(--text-muted); display: block; margin-top: 4px;">0 pages</span>
+                    </div>
+                </div>
+
+                <div class="file-stats">
+                    <div class="stat-pill">Selected: <span id="selectedCount">0</span></div>
+                    <div class="stat-pill">Cut Points: <span id="splitCount">0</span></div>
+                    <div class="stat-pill">Output Files: <span id="outputFilesCount">0</span></div>
+                </div>
+            </div>
+
+            <!-- Options & Quick Split Tools -->
+            <div class="controls-grid">
+                <div class="control-box">
+                    <div class="control-label">
+                        <span>Output Quality</span>
+                        <span id="qualityHint" style="font-weight: 500; text-transform: none;">Lossless text & vectors</span>
+                    </div>
+                    <div class="btn-group" id="qualityGroup">
+                        <button type="button" class="btn btn-outline active" data-quality="original" data-hint="Lossless text & vectors">
+                            <i class="fas fa-feather-pointed"></i> Original
+                        </button>
+                        <button type="button" class="btn btn-outline" data-quality="high" data-hint="Crisp print raster (300 DPI)">
+                            <i class="fas fa-sparkles"></i> 300 DPI
+                        </button>
+                        <button type="button" class="btn btn-outline" data-quality="medium" data-hint="Balanced web raster (150 DPI)">
+                            <i class="fas fa-gauge-high"></i> 150 DPI
+                        </button>
+                        <button type="button" class="btn btn-outline" data-quality="low" data-hint="Compact preview (72 DPI)">
+                            <i class="fas fa-compress"></i> 72 DPI
+                        </button>
+                    </div>
+                </div>
+
+                <div class="control-box">
+                    <div class="control-label">
+                        <span>Batch Selection & Auto-Split</span>
+                    </div>
+                    <div class="btn-group">
+                        <button type="button" class="btn btn-outline" id="selectOddBtn">Odd</button>
+                        <button type="button" class="btn btn-outline" id="selectEvenBtn">Even</button>
+                        <button type="button" class="btn btn-outline" id="invertSelBtn">Invert</button>
+                        <div class="split-every-row">
+                            <input type="number" id="splitEveryInput" min="1" value="2" title="Pages per chunk">
+                            <button type="button" class="btn btn-split" id="splitEveryBtn">
+                                <i class="fas fa-scissors"></i> Split Every N
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Live Part Breakdown Manifest -->
+            <div class="manifest-panel" id="manifestPanel">
+                <div class="manifest-header">
+                    <span>Output Bundle Preview</span>
+                    <span id="manifestSummary" class="mono"></span>
+                </div>
+                <div class="manifest-chips" id="manifestChips"></div>
+            </div>
+
+            <!-- Grid Toolbar -->
+            <div class="toolbar-row">
+                <p class="helper-hint">
+                    Click to select • <kbd>Shift</kbd>+Click range • <kbd>Ctrl+A</kbd> all • Click <i class="fas fa-scissors"></i> to cut after page
+                </p>
+                <div class="toolbar-actions">
+                    <div class="density-group" title="Thumbnail Size">
+                        <button type="button" class="density-btn" data-size="125">S</button>
+                        <button type="button" class="density-btn active" data-size="160">M</button>
+                        <button type="button" class="density-btn" data-size="220">L</button>
+                    </div>
+                    <button type="button" class="btn btn-outline" id="resetRotationsBtn" style="padding: 6px 12px; font-size: 0.78rem; display: none;">
+                        Reset Rotations
+                    </button>
+                    <button type="button" class="btn btn-outline" id="clearSplitsBtn" style="padding: 6px 12px; font-size: 0.78rem;">
+                        Clear All Cuts
+                    </button>
+                </div>
+            </div>
+
+            <!-- Page Thumbnails Grid -->
+            <div class="page-grid" id="pageGrid"></div>
+        </section>
+    </div>
+
+    <!-- Floating Action Dock -->
+    <div class="floating-dock" id="floatingDock">
+        <div class="dock-input-group">
+            <input type="text" id="pageRangeInput" placeholder="e.g. 1-3, 5, 8-10">
+            <button type="button" class="dock-apply-btn" id="applyRangeBtn">Select</button>
+        </div>
+
+        <div class="dock-divider"></div>
+
+        <button type="button" class="dock-icon-btn" id="selectAllBtn" title="Select All Pages (Ctrl+A)">
+            <i class="fas fa-check-double"></i>
+        </button>
+        <button type="button" class="dock-icon-btn" id="clearAllBtn" title="Deselect All (Esc)">
+            <i class="fas fa-ban"></i>
+        </button>
+        <button type="button" class="dock-icon-btn" id="toggleSplitSelectedBtn" title="Toggle Cut After Last Clicked/Selected Page">
+            <i class="fas fa-scissors"></i>
+        </button>
+
+        <div class="dock-divider"></div>
+
+        <button type="button" class="dock-export-btn" id="exportBtn">
+            <i class="fas fa-download"></i>
+            <span id="exportBtnLabel">Export PDF</span>
+        </button>
+
+        <button type="button" class="dock-icon-btn danger" id="resetBtn" title="Load Another PDF">
+            <i class="fas fa-rotate-left"></i>
+        </button>
+    </div>
+
+    <!-- Non-Blocking Toast -->
+    <div class="toast" id="toast">
+        <i class="fas fa-circle-info" id="toastIcon"></i>
+        <span id="toastMsg"></span>
+    </div>
+
+    <!-- Full Page Preview Modal -->
+    <div class="modal-backdrop" id="previewModal">
+        <div class="modal-box">
+            <div class="modal-header">
+                <div class="modal-nav-group">
+                    <button type="button" class="btn btn-outline" id="modalPrevBtn" style="padding: 6px 10px;" title="Previous Page">
+                        <i class="fas fa-chevron-left"></i>
+                    </button>
+                    <strong class="brand-font" id="modalTitle">Page 1</strong>
+                    <button type="button" class="btn btn-outline" id="modalNextBtn" style="padding: 6px 10px;" title="Next Page">
+                        <i class="fas fa-chevron-right"></i>
+                    </button>
+                </div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <button type="button" class="btn btn-outline" id="modalRotateBtn" style="padding: 6px 12px; font-size: 0.8rem;" title="Rotate 90° Clockwise">
+                        <i class="fas fa-rotate-right"></i> Rotate
+                    </button>
+                    <button type="button" class="btn btn-outline" id="modalToggleSelectBtn" style="padding: 6px 12px; font-size: 0.8rem;">
+                        Toggle Select
+                    </button>
+                    <button type="button" class="btn" id="closeModalBtn" style="padding: 6px 12px; font-size: 0.8rem;">
+                        <i class="fas fa-xmark"></i> Close
+                    </button>
+                </div>
+            </div>
+            <div class="modal-body" id="modalBody"></div>
+        </div>
+    </div>
+
+    <script>
+        // Theme Controller
+        const themeToggleBtn = document.getElementById('themeToggleBtn');
+        const themeIcon = document.getElementById('themeIcon');
+
+        function syncThemeIcon() {
+            const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+            themeIcon.className = isDark ? 'fas fa-sun' : 'fas fa-moon';
+        }
+        syncThemeIcon();
+
+        themeToggleBtn.addEventListener('click', () => {
+            const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+            const nextTheme = isDark ? 'light' : 'dark';
+            if (nextTheme === 'dark') {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            } else {
+                document.documentElement.removeAttribute('data-theme');
+            }
+            localStorage.setItem('nyx_pdf_splitter_theme', nextTheme);
+            syncThemeIcon();
+        });
+
+        // Toast Helper
+        let toastTimer = null;
+        function showToast(msg, type = 'info') {
+            const toast = document.getElementById('toast');
+            const icon = document.getElementById('toastIcon');
+            const label = document.getElementById('toastMsg');
+
+            toast.className = `toast show ${type}`;
+            icon.className = type === 'error'
+                ? 'fas fa-circle-exclamation'
+                : type === 'success'
+                    ? 'fas fa-circle-check'
+                    : 'fas fa-circle-info';
+            label.textContent = msg;
+
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.remove('show');
+            }, 3400);
+        }
+
+        // Configure PDF.js Worker & Assets
+        const PDFJS_VERSION = '3.11.174';
+        pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/pdf.worker.min.js`;
+        const CMAP_URL = `https://unpkg.com/pdfjs-dist@${PDFJS_VERSION}/cmaps/`;
+        const STANDARD_FONT_URL = `https://unpkg.com/pdfjs-dist@${PDFJS_VERSION}/standard_fonts/`;
+
+        // Application State
+        const state = {
+            pdfJsDoc: null,
+            pdfLibDoc: null,
+            rawBytes: null,
+            fileName: '',
+            totalPages: 0,
+            selectedPages: new Set(),
+            splitPoints: new Set(),
+            pageRotations: new Map(), // pageNum -> 0 | 90 | 180 | 270
+            lastClickedPage: null,
+            quality: 'original',
+            modalPage: null,
+            activeModalTask: null,
+            observer: null,
+            renderGeneration: 0
+        };
+
+        // Controlled Concurrency Thumbnail Queue
+        const thumbQueue = {
+            pending: [],
+            queuedSet: new Set(),
+            visibleSet: new Set(),
+            activeCount: 0,
+            maxConcurrent: 2,
+
+            reset() {
+                this.pending = [];
+                this.queuedSet.clear();
+                this.visibleSet.clear();
+                this.activeCount = 0;
+            },
+
+            enqueue(pageNum, card) {
+                this.visibleSet.add(pageNum);
+                if (card.dataset.rendered === 'true' || this.queuedSet.has(pageNum)) return;
+                this.queuedSet.add(pageNum);
+                this.pending.unshift({ pageNum, card });
+                this.pump();
+            },
+
+            markHidden(pageNum) {
+                this.visibleSet.delete(pageNum);
+            },
+
+            async pump() {
+                const gen = state.renderGeneration;
+                while (this.activeCount < this.maxConcurrent && this.pending.length > 0) {
+                    const job = this.pending.shift();
+                    this.queuedSet.delete(job.pageNum);
+
+                    if (job.card.dataset.rendered === 'true') continue;
+
+                    this.activeCount++;
+                    renderThumbnailJob(job.card, job.pageNum, gen)
+                        .finally(() => {
+                            this.activeCount--;
+                            if (state.renderGeneration === gen) {
+                                this.pump();
+                            }
+                        });
+                }
+            }
+        };
+
+        // DOM References
+        const els = {
+            uploadCard: document.getElementById('uploadCard'),
+            uploadArea: document.getElementById('uploadArea'),
+            fileInput: document.getElementById('fileInput'),
+            chooseFileBtn: document.getElementById('chooseFileBtn'),
+            statusBar: document.getElementById('statusBar'),
+            statusText: document.getElementById('statusText'),
+            progressTrack: document.getElementById('progressTrack'),
+            progressFill: document.getElementById('progressFill'),
+            workspace: document.getElementById('workspace'),
+            outputBaseName: document.getElementById('outputBaseName'),
+            docSubMeta: document.getElementById('docSubMeta'),
+            selectedCount: document.getElementById('selectedCount'),
+            splitCount: document.getElementById('splitCount'),
+            outputFilesCount: document.getElementById('outputFilesCount'),
+            qualityHint: document.getElementById('qualityHint'),
+            manifestPanel: document.getElementById('manifestPanel'),
+            manifestSummary: document.getElementById('manifestSummary'),
+            manifestChips: document.getElementById('manifestChips'),
+            resetRotationsBtn: document.getElementById('resetRotationsBtn'),
+            pageGrid: document.getElementById('pageGrid'),
+            floatingDock: document.getElementById('floatingDock'),
+            pageRangeInput: document.getElementById('pageRangeInput'),
+            exportBtn: document.getElementById('exportBtn'),
+            exportBtnLabel: document.getElementById('exportBtnLabel'),
+            previewModal: document.getElementById('previewModal'),
+            modalTitle: document.getElementById('modalTitle'),
+            modalBody: document.getElementById('modalBody'),
+            modalPrevBtn: document.getElementById('modalPrevBtn'),
+            modalNextBtn: document.getElementById('modalNextBtn'),
+            modalRotateBtn: document.getElementById('modalRotateBtn'),
+            modalToggleSelectBtn: document.getElementById('modalToggleSelectBtn')
+        };
+
+        // Status & Progress Helpers
+        function setStatus(msg, type = 'info') {
+            els.statusText.textContent = msg;
+            els.statusBar.className = `status-bar show ${type}`;
+        }
+
+        function clearStatus() {
+            els.statusBar.className = 'status-bar';
+        }
+
+        function setProgress(pct) {
+            els.progressTrack.classList.add('show');
+            els.progressFill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+        }
+
+        function hideProgress() {
+            els.progressTrack.classList.remove('show');
+            els.progressFill.style.width = '0%';
+        }
+
+        // File Upload Handlers
+        els.uploadArea.addEventListener('click', (e) => {
+            if (e.target !== els.chooseFileBtn) els.fileInput.click();
+        });
+        els.chooseFileBtn.addEventListener('click', () => els.fileInput.click());
+        els.fileInput.addEventListener('change', (e) => {
+            if (e.target.files[0]) loadPdfFile(e.target.files[0]);
+        });
+
+        ['dragenter', 'dragover'].forEach(evt => {
+            els.uploadArea.addEventListener(evt, (e) => {
+                e.preventDefault();
+                els.uploadArea.classList.add('dragover');
+            });
+        });
+
+        ['dragleave', 'drop'].forEach(evt => {
+            els.uploadArea.addEventListener(evt, (e) => {
+                e.preventDefault();
+                els.uploadArea.classList.remove('dragover');
+            });
+        });
+
+        els.uploadArea.addEventListener('drop', (e) => {
+            const file = e.dataTransfer.files[0];
+            if (file) loadPdfFile(file);
+        });
+
+        async function loadPdfFile(file) {
+            if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+                setStatus('Please select a valid PDF file.', 'error');
+                return;
+            }
+
+            try {
+                state.renderGeneration++;
+                thumbQueue.reset();
+                setStatus('Reading PDF structure...');
+                setProgress(20);
+
+                const buffer = await file.arrayBuffer();
+                state.rawBytes = buffer;
+                state.fileName = file.name.replace(/\.pdf$/i, '');
+
+                const loadingTask = pdfjsLib.getDocument({
+                    data: new Uint8Array(buffer.slice(0)),
+                    cMapUrl: CMAP_URL,
+                    cMapPacked: true,
+                    standardFontDataUrl: STANDARD_FONT_URL,
+                    disableAutoFetch: false,
+                    disableStream: false
+                });
+                state.pdfJsDoc = await loadingTask.promise;
+                setProgress(55);
+
+                state.pdfLibDoc = await PDFLib.PDFDocument.load(buffer.slice(0), {
+                    ignoreEncryption: true
+                });
+                setProgress(80);
+
+                state.totalPages = state.pdfJsDoc.numPages;
+                state.selectedPages.clear();
+                state.splitPoints.clear();
+                state.pageRotations.clear();
+                state.lastClickedPage = null;
+
+                for (let i = 1; i <= state.totalPages; i++) {
+                    state.selectedPages.add(i);
+                }
+
+                els.outputBaseName.value = state.fileName;
+                const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
+                els.docSubMeta.textContent = `${state.totalPages} page${state.totalPages > 1 ? 's' : ''} • ${sizeMB} MB`;
+
+                buildPageGrid();
+                refreshUIState();
+
+                setProgress(100);
+                els.uploadCard.style.display = 'none';
+                els.workspace.classList.add('show');
+                els.floatingDock.classList.add('show');
+                setTimeout(hideProgress, 400);
+            } catch (err) {
+                console.error(err);
+                setStatus(`Could not open PDF: ${err.message}`, 'error');
+                hideProgress();
+            }
+        }
+
+        // Build Thumbnail Grid
+        function buildPageGrid() {
+            if (state.observer) state.observer.disconnect();
+            els.pageGrid.innerHTML = '';
+
+            const fragment = document.createDocumentFragment();
+
+            for (let pageNum = 1; pageNum <= state.totalPages; pageNum++) {
+                const card = document.createElement('div');
+                card.className = 'page-card';
+                card.dataset.page = pageNum;
+
+                card.innerHTML = `
+                    <div class="thumb-wrapper">
+                        <div class="page-top-bar">
+                            <span class="check-badge"><i class="fas fa-check"></i></span>
+                            <span class="chunk-tag" data-chunk-badge>Part 1</span>
+                        </div>
+                        <span class="rotation-tag" data-rot-badge>90°</span>
+                        <div class="thumb-loader">
+                            <div class="thumb-spinner"></div>
+                            <span>Page ${pageNum}</span>
+                        </div>
+                    </div>
+                    <div class="page-footer">
+                        <span class="page-num-label">#${pageNum}</span>
+                        <div class="card-mini-actions">
+                            <button type="button" class="mini-btn" data-action="rotate" title="Rotate 90° Clockwise">
+                                <i class="fas fa-rotate-right"></i>
+                            </button>
+                            <button type="button" class="mini-btn" data-action="zoom" title="Inspect Full Page">
+                                <i class="fas fa-magnifying-glass-plus"></i>
+                            </button>
+                            <button type="button" class="mini-btn" data-action="split" title="Insert/Remove Cut After Page ${pageNum}">
+                                <i class="fas fa-scissors"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+
+                card.addEventListener('click', (e) => {
+                    const actionBtn = e.target.closest('[data-action]');
+                    if (actionBtn) {
+                        e.stopPropagation();
+                        const action = actionBtn.dataset.action;
+                        if (action === 'zoom') openPageModal(pageNum);
+                        if (action === 'split') toggleSplitAfter(pageNum);
+                        if (action === 'rotate') rotatePage(pageNum);
+                        return;
+                    }
+
+                    if (e.shiftKey && state.lastClickedPage !== null) {
+                        const start = Math.min(state.lastClickedPage, pageNum);
+                        const end = Math.max(state.lastClickedPage, pageNum);
+                        const shouldSelect = !state.selectedPages.has(pageNum);
+                        for (let p = start; p <= end; p++) {
+                            if (shouldSelect) state.selectedPages.add(p);
+                            else state.selectedPages.delete(p);
+                        }
+                    } else {
+                        if (state.selectedPages.has(pageNum)) {
+                            state.selectedPages.delete(pageNum);
+                        } else {
+                            state.selectedPages.add(pageNum);
+                        }
+                    }
+
+                    state.lastClickedPage = pageNum;
+                    refreshUIState();
+                });
+
+                fragment.appendChild(card);
+            }
+
+            els.pageGrid.appendChild(fragment);
+
+            state.observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    const card = entry.target;
+                    const pageNum = Number(card.dataset.page);
+                    if (entry.isIntersecting) {
+                        thumbQueue.enqueue(pageNum, card);
+                    } else {
+                        thumbQueue.markHidden(pageNum);
+                    }
+                });
+            }, { rootMargin: '300px 0px' });
+
+            document.querySelectorAll('.page-card').forEach(c => state.observer.observe(c));
+        }
+
+        async function renderThumbnailJob(card, pageNum, gen) {
+            if (!state.pdfJsDoc || state.renderGeneration !== gen) return;
+            const wrapper = card.querySelector('.thumb-wrapper');
+            if (!wrapper || card.dataset.rendered === 'true') return;
+
+            try {
+                const page = await state.pdfJsDoc.getPage(pageNum);
+                if (state.renderGeneration !== gen) return;
+
+                const unscaledViewport = page.getViewport({ scale: 1 });
+                const targetWidth = 280;
+                const normalizedScale = Math.min(1.0, Math.max(0.15, targetWidth / unscaledViewport.width));
+                const viewport = page.getViewport({ scale: normalizedScale });
+
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.round(viewport.width);
+                canvas.height = Math.round(viewport.height);
+
+                const ctx = canvas.getContext('2d', { alpha: false });
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                await page.render({
+                    canvasContext: ctx,
+                    viewport
+                }).promise;
+
+                if (state.renderGeneration !== gen) return;
+
+                card.dataset.rendered = 'true';
+                const loader = wrapper.querySelector('.thumb-loader');
+                if (loader) loader.remove();
+
+                const rot = state.pageRotations.get(pageNum) || 0;
+                if (rot) {
+                    canvas.style.transform = `rotate(${rot}deg) scale(${rot % 180 !== 0 ? 0.72 : 1})`;
+                }
+
+                wrapper.appendChild(canvas);
+                if (state.observer) state.observer.unobserve(card);
+            } catch (err) {
+                console.warn(`Thumbnail render issue on page ${pageNum}:`, err);
+                const loader = wrapper.querySelector('.thumb-loader');
+                if (loader) {
+                    loader.innerHTML = `<i class="fas fa-file-lines" style="font-size:1.3rem;"></i><span>Page ${pageNum}</span>`;
+                }
+            }
+        }
+
+        function rotatePage(pageNum) {
+            const current = state.pageRotations.get(pageNum) || 0;
+            const next = (current + 90) % 360;
+            if (next === 0) state.pageRotations.delete(pageNum);
+            else state.pageRotations.set(pageNum, next);
+            refreshUIState();
+        }
+
+        function formatPageRangeList(pages) {
+            if (!pages.length) return '';
+            const ranges = [];
+            let start = pages[0];
+            let prev = pages[0];
+
+            for (let i = 1; i < pages.length; i++) {
+                if (pages[i] === prev + 1) {
+                    prev = pages[i];
+                } else {
+                    ranges.push(start === prev ? `${start}` : `${start}-${prev}`);
+                    start = pages[i];
+                    prev = pages[i];
+                }
+            }
+            ranges.push(start === prev ? `${start}` : `${start}-${prev}`);
+            return ranges.join(', ');
+        }
+
+        // Compute Resulting Output Chunks
+        function computeChunks() {
+            const sortedSelected = Array.from(state.selectedPages).sort((a, b) => a - b);
+            if (sortedSelected.length === 0) return [];
+
+            const sortedSplits = Array.from(state.splitPoints).sort((a, b) => a - b);
+            if (sortedSplits.length === 0) return [sortedSelected];
+
+            const chunks = [];
+            let prevCut = 0;
+
+            for (const cutPage of sortedSplits) {
+                const group = sortedSelected.filter(p => p > prevCut && p <= cutPage);
+                if (group.length > 0) chunks.push(group);
+                prevCut = cutPage;
+            }
+
+            const remainder = sortedSelected.filter(p => p > prevCut);
+            if (remainder.length > 0) chunks.push(remainder);
+
+            return chunks;
+        }
+
+        // Synchronize UI Badges, Manifest & Export Button
+        function refreshUIState() {
+            const chunks = computeChunks();
+            const pageToPartMap = new Map();
+            chunks.forEach((chunk, idx) => {
+                chunk.forEach(p => pageToPartMap.set(p, idx + 1));
+            });
+
+            document.querySelectorAll('.page-card').forEach(card => {
+                const pageNum = Number(card.dataset.page);
+                const isSelected = state.selectedPages.has(pageNum);
+                const hasSplit = state.splitPoints.has(pageNum);
+                const rot = state.pageRotations.get(pageNum) || 0;
+
+                card.classList.toggle('selected', isSelected);
+                card.classList.toggle('has-split', hasSplit && pageNum < state.totalPages);
+
+                const splitBtn = card.querySelector('[data-action="split"]');
+                if (splitBtn) splitBtn.classList.toggle('split-active', hasSplit);
+
+                const rotBadge = card.querySelector('[data-rot-badge]');
+                if (rotBadge) {
+                    rotBadge.style.display = rot ? 'inline-block' : 'none';
+                    rotBadge.textContent = `${rot}°`;
+                }
+
+                const canvas = card.querySelector('canvas');
+                if (canvas) {
+                    canvas.style.transform = rot
+                        ? `rotate(${rot}deg) scale(${rot % 180 !== 0 ? 0.72 : 1})`
+                        : '';
+                }
+
+                const chunkBadge = card.querySelector('[data-chunk-badge]');
+                if (chunkBadge) {
+                    if (isSelected && pageToPartMap.has(pageNum)) {
+                        chunkBadge.style.display = 'inline-block';
+                        chunkBadge.textContent = chunks.length > 1 ? `Part ${pageToPartMap.get(pageNum)}` : 'Included';
+                    } else {
+                        chunkBadge.style.display = 'none';
+                    }
+                }
+            });
+
+            els.selectedCount.textContent = state.selectedPages.size;
+            els.splitCount.textContent = state.splitPoints.size;
+            els.outputFilesCount.textContent = chunks.length;
+            els.resetRotationsBtn.style.display = state.pageRotations.size > 0 ? 'inline-flex' : 'none';
+
+            // Update Live Part Manifest
+            if (chunks.length > 1) {
+                els.manifestPanel.classList.add('show');
+                els.manifestSummary.textContent = `${chunks.length} files in ZIP`;
+                els.manifestChips.innerHTML = chunks.map((chunk, idx) => {
+                    const partNum = String(idx + 1).padStart(2, '0');
+                    const rangeLabel = formatPageRangeList(chunk);
+                    return `<div class="manifest-chip"><strong>Part ${partNum}</strong> <span>p. ${rangeLabel} (${chunk.length})</span></div>`;
+                }).join('');
+            } else {
+                els.manifestPanel.classList.remove('show');
+            }
+
+            if (chunks.length === 0) {
+                els.exportBtn.disabled = true;
+                els.exportBtnLabel.textContent = 'Select Pages';
+            } else if (chunks.length === 1) {
+                els.exportBtn.disabled = false;
+                els.exportBtnLabel.textContent = `Download PDF (${chunks[0].length}p)`;
+            } else {
+                els.exportBtn.disabled = false;
+                els.exportBtnLabel.textContent = `Download ZIP (${chunks.length} PDFs)`;
+            }
+        }
+
+        function toggleSplitAfter(pageNum) {
+            if (pageNum >= state.totalPages) return;
+            if (state.splitPoints.has(pageNum)) {
+                state.splitPoints.delete(pageNum);
+            } else {
+                state.splitPoints.add(pageNum);
+            }
+            refreshUIState();
+        }
+
+        // Grid Thumbnail Size Switcher
+        document.querySelectorAll('.density-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.density-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                document.documentElement.style.setProperty('--grid-min', `${btn.dataset.size}px`);
+            });
+        });
+
+        // Quality Selector
+        document.querySelectorAll('#qualityGroup .btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('#qualityGroup .btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                state.quality = btn.dataset.quality;
+                els.qualityHint.textContent = btn.dataset.hint;
+            });
+        });
+
+        // Batch Selection & Auto-Split Controls
+        function selectAllPages() {
+            for (let i = 1; i <= state.totalPages; i++) state.selectedPages.add(i);
+            refreshUIState();
+        }
+
+        function clearAllPages() {
+            state.selectedPages.clear();
+            refreshUIState();
+        }
+
+        document.getElementById('selectAllBtn').addEventListener('click', selectAllPages);
+        document.getElementById('clearAllBtn').addEventListener('click', clearAllPages);
+
+        document.getElementById('selectOddBtn').addEventListener('click', () => {
+            state.selectedPages.clear();
+            for (let i = 1; i <= state.totalPages; i += 2) state.selectedPages.add(i);
+            refreshUIState();
+        });
+
+        document.getElementById('selectEvenBtn').addEventListener('click', () => {
+            state.selectedPages.clear();
+            for (let i = 2; i <= state.totalPages; i += 2) state.selectedPages.add(i);
+            refreshUIState();
+        });
+
+        document.getElementById('invertSelBtn').addEventListener('click', () => {
+            for (let i = 1; i <= state.totalPages; i++) {
+                if (state.selectedPages.has(i)) state.selectedPages.delete(i);
+                else state.selectedPages.add(i);
+            }
+            refreshUIState();
+        });
+
+        document.getElementById('splitEveryBtn').addEventListener('click', () => {
+            const step = parseInt(document.getElementById('splitEveryInput').value, 10);
+            if (isNaN(step) || step < 1) {
+                showToast('Enter a valid interval of 1 or more pages.', 'error');
+                return;
+            }
+            state.splitPoints.clear();
+            for (let p = step; p < state.totalPages; p += step) {
+                state.splitPoints.add(p);
+            }
+            refreshUIState();
+            showToast(`Inserted ${state.splitPoints.size} cut point${state.splitPoints.size === 1 ? '' : 's'} every ${step} page${step === 1 ? '' : 's'}.`, 'success');
+        });
+
+        document.getElementById('clearSplitsBtn').addEventListener('click', () => {
+            state.splitPoints.clear();
+            refreshUIState();
+        });
+
+        els.resetRotationsBtn.addEventListener('click', () => {
+            state.pageRotations.clear();
+            refreshUIState();
+            showToast('All page rotations reset.');
+        });
+
+        document.getElementById('toggleSplitSelectedBtn').addEventListener('click', () => {
+            if (state.lastClickedPage && state.lastClickedPage < state.totalPages) {
+                toggleSplitAfter(state.lastClickedPage);
+            } else if (state.selectedPages.size > 0) {
+                const maxSel = Math.max(...state.selectedPages);
+                if (maxSel < state.totalPages) toggleSplitAfter(maxSel);
+            }
+        });
+
+        // Parse Page Range Input ("1-3, 5, 8-10")
+        function applyPageRange() {
+            const raw = els.pageRangeInput.value.trim();
+            if (!raw) return;
+
+            const nextSelection = new Set();
+            const segments = raw.split(',').map(s => s.trim()).filter(Boolean);
+
+            for (const seg of segments) {
+                if (seg.includes('-')) {
+                    const [a, b] = seg.split('-').map(n => parseInt(n.trim(), 10));
+                    if (isNaN(a) || isNaN(b) || a < 1 || b > state.totalPages || a > b) {
+                        showToast(`Invalid range "${seg}" (1–${state.totalPages})`, 'error');
+                        return;
+                    }
+                    for (let p = a; p <= b; p++) nextSelection.add(p);
+                } else {
+                    const p = parseInt(seg, 10);
+                    if (isNaN(p) || p < 1 || p > state.totalPages) {
+                        showToast(`Invalid page "${seg}" (1–${state.totalPages})`, 'error');
+                        return;
+                    }
+                    nextSelection.add(p);
+                }
+            }
+
+            state.selectedPages = nextSelection;
+            refreshUIState();
+            showToast(`Selected ${nextSelection.size} page${nextSelection.size === 1 ? '' : 's'}.`, 'success');
+        }
+
+        document.getElementById('applyRangeBtn').addEventListener('click', applyPageRange);
+        els.pageRangeInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') applyPageRange();
+        });
+
+        // Full Page Lightbox Modal
+        async function openPageModal(pageNum) {
+            if (!state.pdfJsDoc || pageNum < 1 || pageNum > state.totalPages) return;
+
+            if (state.activeModalTask) {
+                try { state.activeModalTask.cancel(); } catch (_) {}
+                state.activeModalTask = null;
+            }
+
+            state.modalPage = pageNum;
+            const rot = state.pageRotations.get(pageNum) || 0;
+            els.modalTitle.textContent = `Page ${pageNum} of ${state.totalPages}${rot ? ` (${rot}°)` : ''}`;
+            els.modalPrevBtn.disabled = pageNum <= 1;
+            els.modalNextBtn.disabled = pageNum >= state.totalPages;
+            updateModalSelectButton();
+
+            els.modalBody.innerHTML = `
+                <div class="modal-status">
+                    <div class="thumb-spinner" style="width:28px;height:28px;border-width:3px;"></div>
+                    <span>Rendering page ${pageNum}...</span>
+                </div>
+            `;
+            els.previewModal.classList.add('show');
+
+            try {
+                const page = await state.pdfJsDoc.getPage(pageNum);
+                if (state.modalPage !== pageNum) return;
+
+                const unscaled = page.getViewport({ scale: 1, rotation: (page.rotate + rot) % 360 });
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const desiredWidth = Math.min(1400, 900 * dpr);
+                const scale = Math.min(3.0, Math.max(1.0, desiredWidth / unscaled.width));
+                const viewport = page.getViewport({ scale, rotation: (page.rotate + rot) % 360 });
+
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.round(viewport.width);
+                canvas.height = Math.round(viewport.height);
+
+                const ctx = canvas.getContext('2d', { alpha: false });
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                const renderTask = page.render({ canvasContext: ctx, viewport });
+                state.activeModalTask = renderTask;
+                await renderTask.promise;
+                state.activeModalTask = null;
+
+                if (state.modalPage !== pageNum) return;
+                els.modalBody.innerHTML = '';
+                els.modalBody.appendChild(canvas);
+            } catch (err) {
+                if (err && err.name === 'RenderingCancelledException') return;
+                console.error('High-res preview failed:', err);
+                els.modalBody.innerHTML = `
+                    <div class="modal-status" style="color: var(--error);">
+                        <i class="fas fa-triangle-exclamation" style="font-size:1.75rem;"></i>
+                        <span>Could not render page ${pageNum}: ${err.message || 'Unknown error'}</span>
+                    </div>
+                `;
+            }
+        }
+
+        function updateModalSelectButton() {
+            if (!state.modalPage) return;
+            const isSel = state.selectedPages.has(state.modalPage);
+            els.modalToggleSelectBtn.innerHTML = isSel
+                ? '<i class="fas fa-check"></i> Selected'
+                : 'Select Page';
+            els.modalToggleSelectBtn.classList.toggle('active', isSel);
+        }
+
+        els.modalPrevBtn.addEventListener('click', () => {
+            if (state.modalPage > 1) openPageModal(state.modalPage - 1);
+        });
+
+        els.modalNextBtn.addEventListener('click', () => {
+            if (state.modalPage < state.totalPages) openPageModal(state.modalPage + 1);
+        });
+
+        els.modalRotateBtn.addEventListener('click', () => {
+            if (!state.modalPage) return;
+            rotatePage(state.modalPage);
+            openPageModal(state.modalPage);
+        });
+
+        els.modalToggleSelectBtn.addEventListener('click', () => {
+            if (!state.modalPage) return;
+            if (state.selectedPages.has(state.modalPage)) state.selectedPages.delete(state.modalPage);
+            else state.selectedPages.add(state.modalPage);
+            updateModalSelectButton();
+            refreshUIState();
+        });
+
+        function closePageModal() {
+            if (state.activeModalTask) {
+                try { state.activeModalTask.cancel(); } catch (_) {}
+                state.activeModalTask = null;
+            }
+            state.modalPage = null;
+            els.previewModal.classList.remove('show');
+            els.modalBody.innerHTML = '';
+        }
+
+        document.getElementById('closeModalBtn').addEventListener('click', closePageModal);
+        els.previewModal.addEventListener('click', (e) => {
+            if (e.target === els.previewModal) closePageModal();
+        });
+
+        // Global Keyboard Shortcuts
+        document.addEventListener('keydown', (e) => {
+            const activeTag = document.activeElement ? document.activeElement.tagName : '';
+            const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+
+            if (els.previewModal.classList.contains('show')) {
+                if (e.key === 'Escape') closePageModal();
+                if (e.key === 'ArrowLeft' && state.modalPage > 1) openPageModal(state.modalPage - 1);
+                if (e.key === 'ArrowRight' && state.modalPage < state.totalPages) openPageModal(state.modalPage + 1);
+                return;
+            }
+
+            if (!els.workspace.classList.contains('show') || isTyping) return;
+
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+                e.preventDefault();
+                selectAllPages();
+                showToast('All pages selected.');
+            } else if (e.key === 'Escape') {
+                clearAllPages();
+            }
+        });
+
+        // Build Single PDF Document Bytes (Preserving Custom Page Rotations)
+        async function buildPdfBytes(pageNumbers, quality) {
+            const { PDFDocument, degrees } = PDFLib;
+            const outDoc = await PDFDocument.create();
+
+            if (quality === 'original') {
+                const indices = pageNumbers.map(p => p - 1);
+                const copiedPages = await outDoc.copyPages(state.pdfLibDoc, indices);
+                copiedPages.forEach((page, idx) => {
+                    const pageNum = pageNumbers[idx];
+                    const extraRot = state.pageRotations.get(pageNum) || 0;
+                    if (extraRot) {
+                        const existingAngle = page.getRotation().angle || 0;
+                        page.setRotation(degrees((existingAngle + extraRot) % 360));
+                    }
+                    outDoc.addPage(page);
+                });
+                return await outDoc.save();
+            }
+
+            const dpiMap = { high: 300, medium: 150, low: 72 };
+            const scale = (dpiMap[quality] || 150) / 72;
+
+            for (const pageNum of pageNumbers) {
+                const page = await state.pdfJsDoc.getPage(pageNum);
+                const extraRot = state.pageRotations.get(pageNum) || 0;
+                const finalRot = (page.rotate + extraRot) % 360;
+                const viewport = page.getViewport({ scale, rotation: finalRot });
+
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.round(viewport.width);
+                canvas.height = Math.round(viewport.height);
+
+                const ctx = canvas.getContext('2d', { alpha: false });
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                await page.render({ canvasContext: ctx, viewport }).promise;
+
+                const jpegDataUrl = canvas.toDataURL('image/jpeg', quality === 'low' ? 0.78 : 0.9);
+                const jpegBytes = await fetch(jpegDataUrl).then(r => r.arrayBuffer());
+                const embeddedImg = await outDoc.embedJpg(jpegBytes);
+
+                const ptViewport = page.getViewport({ scale: 1, rotation: finalRot });
+                const newPage = outDoc.addPage([ptViewport.width, ptViewport.height]);
+                newPage.drawImage(embeddedImg, {
+                    x: 0,
+                    y: 0,
+                    width: ptViewport.width,
+                    height: ptViewport.height
+                });
+            }
+
+            return await outDoc.save();
+        }
+
+        function triggerDownload(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+
+        function getSanitizedBaseName() {
+            const raw = els.outputBaseName.value.trim().replace(/[\\/:*?"<>|]+/g, '_');
+            return raw || state.fileName || 'document';
+        }
+
+        // Export Action
+        els.exportBtn.addEventListener('click', async () => {
+            const chunks = computeChunks();
+            if (chunks.length === 0) return;
+
+            const baseName = getSanitizedBaseName();
+            els.exportBtn.disabled = true;
+            const origLabel = els.exportBtnLabel.textContent;
+            els.exportBtnLabel.textContent = 'Processing...';
+
+            try {
+                if (chunks.length === 1) {
+                    const bytes = await buildPdfBytes(chunks[0], state.quality);
+                    const blob = new Blob([bytes], { type: 'application/pdf' });
+                    triggerDownload(blob, `${baseName}_extracted.pdf`);
+                    showToast(`Exported ${baseName}_extracted.pdf`, 'success');
+                } else {
+                    const zip = new JSZip();
+                    for (let i = 0; i < chunks.length; i++) {
+                        els.exportBtnLabel.textContent = `Building ${i + 1}/${chunks.length}...`;
+                        const bytes = await buildPdfBytes(chunks[i], state.quality);
+                        const partNum = String(i + 1).padStart(2, '0');
+                        zip.file(`${baseName}_part_${partNum}.pdf`, bytes);
+                    }
+                    els.exportBtnLabel.textContent = 'Zipping...';
+                    const zipBlob = await zip.generateAsync({ type: 'blob' });
+                    triggerDownload(zipBlob, `${baseName}_split_${chunks.length}_parts.zip`);
+                    showToast(`Exported ${chunks.length} PDFs in ZIP archive`, 'success');
+                }
+            } catch (err) {
+                console.error('Export failed:', err);
+                showToast(`Export failed: ${err.message}`, 'error');
+            } finally {
+                els.exportBtn.disabled = false;
+                els.exportBtnLabel.textContent = origLabel;
+            }
+        });
+
+        // Reset Workspace
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            state.renderGeneration++;
+            thumbQueue.reset();
+            closePageModal();
+            if (state.observer) state.observer.disconnect();
+            if (state.pdfJsDoc) {
+                try { state.pdfJsDoc.destroy(); } catch (_) {}
+            }
+            state.pdfJsDoc = null;
+            state.pdfLibDoc = null;
+            state.rawBytes = null;
+            state.selectedPages.clear();
+            state.splitPoints.clear();
+            state.pageRotations.clear();
+            state.lastClickedPage = null;
+
+            els.fileInput.value = '';
+            els.pageRangeInput.value = '';
+            els.pageGrid.innerHTML = '';
+            els.workspace.classList.remove('show');
+            els.floatingDock.classList.remove('show');
+            els.uploadCard.style.display = 'block';
+            clearStatus();
+            hideProgress();
+        });
+    </script>
+</body>
+</html>
