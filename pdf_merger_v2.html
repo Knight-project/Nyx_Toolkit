@@ -1,0 +1,1650 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Studio — Tactile Dark-Mode Client-Side PDF Merger</title>
+
+    <!-- Google Fonts: Comfortaa, Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- PDF-Lib for merging, rotation, blank pages, metadata & page stamps -->
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+
+    <!-- PDF.js for high-DPI page thumbnail rendering -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+    <!-- SortableJS for tactile drag-and-drop reordering -->
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        display: ['Comfortaa', 'cursive'],
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        :root {
+            --bg-canvas: #09090b;
+            --bg-surface: #121216;
+            --bg-elevated: #18181d;
+            --dot-color: #1f1f27;
+            --border-subtle: #2e2e38;
+            --border-strong: #f4f4f5;
+            --text-primary: #f4f4f5;
+            --text-muted: #8e8e9a;
+            --accent: #a3e635;
+            --accent-hover: #bef264;
+            --accent-text: #09090b;
+            --shadow-color: #000000;
+        }
+
+        html:not(.dark) {
+            --bg-canvas: #f5f5f7;
+            --bg-surface: #ffffff;
+            --bg-elevated: #f4f4f5;
+            --dot-color: #d4d4d8;
+            --border-subtle: #0a0a0a;
+            --border-strong: #0a0a0a;
+            --text-primary: #0a0a0a;
+            --text-muted: #52525b;
+            --accent: #a3e635;
+            --accent-hover: #bef264;
+            --accent-text: #09090b;
+            --shadow-color: #0a0a0a;
+        }
+
+        *, *::before, *::after {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: var(--bg-canvas);
+            background-image: radial-gradient(var(--dot-color) 1.25px, transparent 1.25px);
+            background-size: 20px 20px;
+            color: var(--text-primary);
+            font-family: 'Inter', sans-serif;
+            min-height: 100vh;
+            margin: 0;
+            transition: background-color 0.25s ease, color 0.25s ease;
+        }
+
+        /* Neo-Brutalist Surfaces & Shadows */
+        .studio-surface {
+            background-color: var(--bg-surface);
+            border: 2px solid var(--border-subtle);
+            box-shadow: 0 4px 0 0 var(--shadow-color);
+            transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+                        box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+                        border-color 0.2s ease,
+                        background-color 0.2s ease;
+        }
+
+        .studio-surface:hover {
+            border-color: var(--border-strong);
+        }
+
+        .studio-elevated {
+            background-color: var(--bg-elevated);
+            border: 1.5px solid var(--border-subtle);
+        }
+
+        /* Tactile Buttons */
+        .tactile-btn {
+            box-shadow: 0 4px 0 0 var(--shadow-color);
+            transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+                        box-shadow 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+                        background-color 0.15s ease,
+                        border-color 0.15s ease;
+        }
+
+        .tactile-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 0 0 var(--shadow-color);
+        }
+
+        .tactile-btn:active:not(:disabled) {
+            transform: translateY(2px);
+            box-shadow: 0 1px 0 0 var(--shadow-color);
+        }
+
+        .tactile-btn-sm {
+            box-shadow: 0 2px 0 0 var(--shadow-color);
+            transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+        }
+
+        .tactile-btn-sm:hover:not(:disabled) {
+            transform: translateY(-1px);
+            box-shadow: 0 3px 0 0 var(--shadow-color);
+        }
+
+        .tactile-btn-sm:active:not(:disabled) {
+            transform: translateY(1px);
+            box-shadow: 0 0px 0 0 var(--shadow-color);
+        }
+
+        /* Accent CTA Styling */
+        .accent-cta {
+            background-color: var(--accent);
+            color: var(--accent-text);
+            border: 2px solid var(--border-strong);
+        }
+
+        .accent-cta:hover:not(:disabled) {
+            background-color: var(--accent-hover);
+        }
+
+        /* SortableJS States */
+        .sortable-ghost {
+            opacity: 0.35;
+            border-style: dashed !important;
+            border-color: var(--accent) !important;
+        }
+
+        .sortable-drag {
+            box-shadow: 0 16px 32px rgba(0, 0, 0, 0.55), 0 6px 0 0 var(--shadow-color) !important;
+            border-color: var(--accent) !important;
+            transform: rotate(0.8deg) scale(1.01);
+            cursor: grabbing !important;
+        }
+
+        /* Dropzone Active Glow */
+        .dropzone-active {
+            border-color: var(--accent) !important;
+            border-style: solid !important;
+            background-color: rgba(163, 230, 53, 0.08) !important;
+            transform: scale(1.012);
+            box-shadow: 0 0 0 4px rgba(163, 230, 53, 0.18), 0 6px 0 0 var(--shadow-color) !important;
+        }
+
+        /* Full-Window Drag Overlay */
+        #window-drop-overlay {
+            backdrop-filter: blur(6px);
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #2e2e38;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #52525b;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center selection:bg-[#a3e635] selection:text-[#09090b]">
+
+    <!-- Full-Window Drag Overlay -->
+    <div id="window-drop-overlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-6 pointer-events-none">
+        <div class="w-full max-w-lg rounded-3xl border-4 border-dashed border-[#a3e635] bg-[#121216] p-12 text-center shadow-2xl">
+            <div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#a3e635] text-[#09090b] font-bold text-3xl">
+                +
+            </div>
+            <p class="font-display text-2xl font-bold text-[#f4f4f5]">Drop PDFs anywhere</p>
+            <p class="mt-2 font-mono text-xs text-[#8e8e9a]">100% private local browser ingestion</p>
+        </div>
+    </div>
+
+    <!-- Top Status & Theme Bar -->
+    <header class="w-full border-b-2 border-[#2e2e38] dark:border-[#2e2e38] border-neutral-950 bg-[#121216] dark:bg-[#121216] bg-white px-4 py-2.5 transition-colors">
+        <div class="mx-auto flex max-w-3xl items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 font-mono text-xs">
+                <span class="relative flex h-2.5 w-2.5">
+                    <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#a3e635] opacity-75"></span>
+                    <span class="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#a3e635]"></span>
+                </span>
+                <span class="font-semibold tracking-wide text-neutral-900 dark:text-[#f4f4f5]">LOCAL SANDBOX</span>
+                <span class="hidden sm:inline text-neutral-500 dark:text-[#8e8e9a]">· Zero cloud uploads</span>
+            </div>
+
+            <!-- Dark / Light Mode Toggle Pill -->
+            <button type="button" id="theme-toggle-btn" aria-label="Toggle color theme"
+                    class="tactile-btn-sm flex items-center gap-2 rounded-full border-2 border-neutral-950 dark:border-[#2e2e38] hover:dark:border-[#f4f4f5] bg-neutral-100 dark:bg-[#18181d] px-3 py-1 font-mono text-xs font-semibold text-neutral-900 dark:text-[#f4f4f5]">
+                <span id="theme-icon">☀️</span>
+                <span id="theme-label">Light</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Studio Workspace -->
+    <main class="w-full max-w-3xl flex-grow px-4 py-8 sm:px-6 sm:py-11 flex flex-col">
+
+        <!-- Hero Brand Title -->
+        <div class="mb-8 text-center">
+            <div class="mx-auto mb-3.5 inline-flex h-13 w-13 items-center justify-center rounded-2xl border-2 border-neutral-950 dark:border-[#f4f4f5] bg-[#a3e635] text-[#09090b] p-3 shadow-[0_4px_0_#000]">
+                <svg class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7H6a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2v-2"/>
+                </svg>
+            </div>
+            <h1 class="font-display text-3xl sm:text-4xl font-bold tracking-tight text-neutral-950 dark:text-[#f4f4f5]">
+                PDF Studio
+            </h1>
+            <p class="mt-1.5 font-display text-sm sm:text-base text-neutral-600 dark:text-[#8e8e9a]">
+                curate pages, rotate, stamp &amp; merge locally.
+            </p>
+        </div>
+
+        <!-- Tactile Drag & Drop Zone -->
+        <div id="drop-zone"
+             role="button"
+             tabindex="0"
+             aria-label="Add PDF files by clicking or dragging and dropping"
+             class="studio-surface group w-full cursor-pointer rounded-2xl border-2 border-dashed border-neutral-950 dark:border-[#2e2e38] hover:dark:border-[#a3e635] p-6 sm:p-9 text-center focus:outline-none focus:ring-4 focus:ring-[#a3e635]/25">
+            <div class="pointer-events-none flex flex-col items-center justify-center gap-2.5">
+                <div class="flex h-12 w-12 items-center justify-center rounded-xl border-2 border-neutral-950 dark:border-[#2e2e38] bg-neutral-100 dark:bg-[#18181d] text-neutral-950 dark:text-[#a3e635] group-hover:bg-[#a3e635] group-hover:text-[#09090b] group-hover:border-[#09090b] transition-colors">
+                    <svg class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+                    </svg>
+                </div>
+                <div class="font-display text-base sm:text-lg font-bold text-neutral-950 dark:text-[#f4f4f5]">
+                    + add your pdfs
+                </div>
+                <p class="max-w-sm text-xs sm:text-sm text-neutral-500 dark:text-[#8e8e9a]">
+                    Drag &amp; drop PDF files here, or <span class="font-semibold text-neutral-950 dark:text-[#a3e635] underline decoration-2 underline-offset-2">browse files</span>
+                </p>
+            </div>
+        </div>
+        <input type="file" id="file-input" multiple accept="application/pdf,.pdf" class="hidden">
+
+        <!-- Smart Workspace Toolbar & Telemetry Pill (Visible when queue has >= 1 item) -->
+        <section id="toolbar" class="studio-surface hidden mt-7 mb-3 rounded-2xl p-3.5 sm:px-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <!-- Telemetry Pill -->
+                <div class="flex flex-wrap items-center gap-2 font-mono text-xs">
+                    <span id="stat-files" class="rounded-lg bg-[#a3e635] px-2.5 py-1 font-bold text-[#09090b] border border-[#09090b]">
+                        0 docs
+                    </span>
+                    <span id="stat-pages" class="rounded-lg border border-neutral-300 dark:border-[#2e2e38] bg-neutral-100 dark:bg-[#18181d] px-2.5 py-1 font-semibold text-neutral-900 dark:text-[#f4f4f5]">
+                        0 pages
+                    </span>
+                    <span id="stat-size" class="text-neutral-500 dark:text-[#8e8e9a] px-1">
+                        0 KB
+                    </span>
+                </div>
+
+                <!-- Batch Sorting & Blank Separator Controls -->
+                <div class="flex flex-wrap items-center gap-1.5 font-mono text-xs">
+                    <button type="button" id="sort-az-btn" title="Sort alphabetically A–Z"
+                            class="tactile-btn-sm rounded-lg border border-neutral-950 dark:border-[#2e2e38] hover:dark:border-[#f4f4f5] bg-white dark:bg-[#18181d] px-2.5 py-1.5 font-semibold text-neutral-900 dark:text-[#f4f4f5]">
+                        A–Z
+                    </button>
+                    <button type="button" id="sort-pages-btn" title="Sort by selected page count"
+                            class="tactile-btn-sm rounded-lg border border-neutral-950 dark:border-[#2e2e38] hover:dark:border-[#f4f4f5] bg-white dark:bg-[#18181d] px-2.5 py-1.5 font-semibold text-neutral-900 dark:text-[#f4f4f5]">
+                        Pages
+                    </button>
+                    <button type="button" id="reverse-btn" title="Reverse queue order"
+                            class="tactile-btn-sm rounded-lg border border-neutral-950 dark:border-[#2e2e38] hover:dark:border-[#f4f4f5] bg-white dark:bg-[#18181d] px-2.5 py-1.5 font-semibold text-neutral-900 dark:text-[#f4f4f5]">
+                        ⇅ Flip
+                    </button>
+                    <button type="button" id="add-blank-btn" title="Insert a blank separator page"
+                            class="tactile-btn-sm rounded-lg border border-neutral-950 dark:border-[#2e2e38] hover:dark:border-[#a3e635] bg-white dark:bg-[#18181d] px-2.5 py-1.5 font-semibold text-neutral-900 dark:text-[#a3e635]">
+                        + Blank Page
+                    </button>
+                    <button type="button" id="clear-all-btn" title="Clear workspace"
+                            class="tactile-btn-sm rounded-lg border border-red-500/50 bg-red-500/10 px-2.5 py-1.5 font-semibold text-red-600 dark:text-red-400 hover:bg-red-600 hover:text-white">
+                        Clear
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Document Queue List -->
+        <ul id="file-list" class="my-2 w-full space-y-4"></ul>
+
+        <!-- Empty State Feature Pills -->
+        <div id="empty-hint" class="mt-6 flex flex-wrap items-center justify-center gap-2 font-mono text-[11px] text-neutral-500 dark:text-[#8e8e9a]">
+            <span class="rounded-full border border-neutral-300 dark:border-[#2e2e38] bg-white/60 dark:bg-[#121216] px-3 py-1">Visual Page Grid</span>
+            <span class="rounded-full border border-neutral-300 dark:border-[#2e2e38] bg-white/60 dark:bg-[#121216] px-3 py-1">Per-Page Rotation</span>
+            <span class="rounded-full border border-neutral-300 dark:border-[#2e2e38] bg-white/60 dark:bg-[#121216] px-3 py-1">Page Number Stamps</span>
+            <span class="rounded-full border border-neutral-300 dark:border-[#2e2e38] bg-white/60 dark:bg-[#121216] px-3 py-1">Live PDF Preview</span>
+        </div>
+
+        <!-- Output Configuration, Metadata & Merge Actions -->
+        <section id="merge-panel" class="studio-surface hidden mt-6 rounded-2xl p-4 sm:p-6">
+            <!-- Output Filename + Page Stamp + Metadata Toggle -->
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-end">
+                <div class="sm:col-span-7">
+                    <label for="output-filename" class="mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-[#8e8e9a]">
+                        Output Filename
+                    </label>
+                    <input type="text"
+                           id="output-filename"
+                           value="Merged_Document.pdf"
+                           placeholder="Merged_Document.pdf"
+                           class="w-full rounded-xl border-2 border-neutral-950 dark:border-[#2e2e38] focus:dark:border-[#a3e635] bg-neutral-50 dark:bg-[#18181d] px-3.5 py-2.5 font-mono text-sm text-neutral-950 dark:text-[#f4f4f5] focus:outline-none">
+                </div>
+
+                <div class="sm:col-span-5 flex items-center gap-2">
+                    <!-- Page Number Stamp Toggle -->
+                    <label class="tactile-btn-sm flex-1 cursor-pointer select-none flex items-center justify-center gap-2 rounded-xl border-2 border-neutral-950 dark:border-[#2e2e38] bg-neutral-50 dark:bg-[#18181d] px-3 py-2.5 font-mono text-xs font-semibold text-neutral-900 dark:text-[#f4f4f5]">
+                        <input type="checkbox" id="stamp-pages-checkbox" class="h-4 w-4 accent-[#a3e635] rounded cursor-pointer">
+                        <span>Page # Stamp</span>
+                    </label>
+
+                    <!-- Metadata Popover Toggle -->
+                    <button type="button" id="toggle-metadata-btn"
+                            title="Edit PDF Title & Author Metadata"
+                            class="tactile-btn-sm rounded-xl border-2 border-neutral-950 dark:border-[#2e2e38] hover:dark:border-[#f4f4f5] bg-neutral-50 dark:bg-[#18181d] px-3 py-2.5 font-mono text-xs font-semibold text-neutral-900 dark:text-[#f4f4f5]">
+                        Meta ▾
+                    </button>
+                </div>
+            </div>
+
+            <!-- Collapsible PDF Metadata Drawer -->
+            <div id="metadata-drawer" class="hidden mt-4 rounded-xl border border-neutral-300 dark:border-[#2e2e38] bg-neutral-100/70 dark:bg-[#18181d] p-3.5">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="meta-title" class="mb-1 block font-mono text-[11px] text-neutral-500 dark:text-[#8e8e9a]">PDF Document Title</label>
+                        <input type="text" id="meta-title" placeholder="e.g. Q4 Board Packet"
+                               class="w-full rounded-lg border border-neutral-300 dark:border-[#2e2e38] focus:dark:border-[#a3e635] bg-white dark:bg-[#121216] px-3 py-1.5 font-mono text-xs text-neutral-950 dark:text-[#f4f4f5] focus:outline-none">
+                    </div>
+                    <div>
+                        <label for="meta-author" class="mb-1 block font-mono text-[11px] text-neutral-500 dark:text-[#8e8e9a]">Author / Organization</label>
+                        <input type="text" id="meta-author" placeholder="e.g. Design Engineering"
+                               class="w-full rounded-lg border border-neutral-300 dark:border-[#2e2e38] focus:dark:border-[#a3e635] bg-white dark:bg-[#121216] px-3 py-1.5 font-mono text-xs text-neutral-950 dark:text-[#f4f4f5] focus:outline-none">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Primary CTA Row: Preview Merged PDF + Merge & Download -->
+            <div class="mt-5 grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <button type="button" id="preview-btn"
+                        class="tactile-btn sm:col-span-5 rounded-full border-2 border-neutral-950 dark:border-[#2e2e38] hover:dark:border-[#f4f4f5] bg-white dark:bg-[#18181d] px-5 py-3.5 font-display text-sm sm:text-base font-bold text-neutral-950 dark:text-[#f4f4f5] flex items-center justify-center gap-2 disabled:opacity-40 disabled:pointer-events-none">
+                    <svg class="h-4 w-4 text-[#a3e635]" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                    </svg>
+                    <span id="preview-btn-text">Preview Merged PDF</span>
+                </button>
+
+                <button type="button" id="merge-btn"
+                        class="tactile-btn accent-cta sm:col-span-7 rounded-full px-6 py-3.5 font-display text-base sm:text-lg font-bold flex items-center justify-center gap-2.5 disabled:opacity-40 disabled:pointer-events-none">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                    </svg>
+                    <span id="merge-btn-text">Merge &amp; Download</span>
+                </button>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="w-full max-w-3xl px-4 py-6 text-center font-mono text-xs text-neutral-500 dark:text-[#8e8e9a]">
+        PDF Studio · Powered by pdf-lib &amp; PDF.js · 100% Client-Side
+    </footer>
+
+    <!-- Live Merged PDF Preview Modal -->
+    <div id="preview-modal" role="dialog" aria-modal="true" aria-labelledby="preview-modal-title"
+         class="fixed inset-0 z-50 hidden flex-col bg-black/85 backdrop-blur-sm p-3 sm:p-6">
+        <div class="mx-auto flex h-full w-full max-w-5xl flex-col overflow-hidden rounded-2xl border-2 border-[#2e2e38] bg-[#121216] shadow-2xl">
+            <!-- Modal Header -->
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#2e2e38] bg-[#18181d] px-4 py-3">
+                <div class="flex items-center gap-3 min-w-0">
+                    <span class="rounded-lg bg-[#a3e635] px-2 py-0.5 font-mono text-xs font-bold text-[#09090b]">PREVIEW</span>
+                    <h2 id="preview-modal-title" class="truncate font-mono text-sm font-semibold text-[#f4f4f5]">
+                        Merged_Document.pdf
+                    </h2>
+                    <span id="preview-modal-stats" class="hidden sm:inline font-mono text-xs text-[#8e8e9a]"></span>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <button type="button" id="modal-download-btn"
+                            class="tactile-btn-sm accent-cta rounded-xl px-4 py-1.5 font-display text-xs sm:text-sm font-bold flex items-center gap-1.5">
+                        <span>Download PDF</span>
+                    </button>
+                    <button type="button" id="close-preview-btn" aria-label="Close preview modal"
+                            class="tactile-btn-sm rounded-xl border border-[#2e2e38] hover:border-[#f4f4f5] bg-[#121216] px-3 py-1.5 font-mono text-xs font-bold text-[#f4f4f5]">
+                        ✕ Close
+                    </button>
+                </div>
+            </div>
+
+            <!-- PDF Iframe Viewer -->
+            <div class="relative flex-1 bg-[#09090b]">
+                <iframe id="preview-iframe" title="Merged PDF Live Preview" class="h-full w-full border-0"></iframe>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toast-container" aria-live="polite" class="pointer-events-none fixed bottom-5 left-4 right-4 sm:left-auto sm:right-5 sm:w-96 z-50 flex flex-col gap-2"></div>
+
+    <script>
+        // Configure PDF.js Worker
+        if (window.pdfjsLib) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+
+        // DOM Elements
+        const htmlEl = document.documentElement;
+        const themeToggleBtn = document.getElementById('theme-toggle-btn');
+        const themeIcon = document.getElementById('theme-icon');
+        const themeLabel = document.getElementById('theme-label');
+
+        const windowDropOverlay = document.getElementById('window-drop-overlay');
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const fileList = document.getElementById('file-list');
+        const toolbar = document.getElementById('toolbar');
+        const emptyHint = document.getElementById('empty-hint');
+        const mergePanel = document.getElementById('merge-panel');
+
+        const statFiles = document.getElementById('stat-files');
+        const statPages = document.getElementById('stat-pages');
+        const statSize = document.getElementById('stat-size');
+
+        const sortAzBtn = document.getElementById('sort-az-btn');
+        const sortPagesBtn = document.getElementById('sort-pages-btn');
+        const reverseBtn = document.getElementById('reverse-btn');
+        const addBlankBtn = document.getElementById('add-blank-btn');
+        const clearAllBtn = document.getElementById('clear-all-btn');
+
+        const outputFilenameInput = document.getElementById('output-filename');
+        const stampPagesCheckbox = document.getElementById('stamp-pages-checkbox');
+        const toggleMetadataBtn = document.getElementById('toggle-metadata-btn');
+        const metadataDrawer = document.getElementById('metadata-drawer');
+        const metaTitleInput = document.getElementById('meta-title');
+        const metaAuthorInput = document.getElementById('meta-author');
+
+        const previewBtn = document.getElementById('preview-btn');
+        const previewBtnText = document.getElementById('preview-btn-text');
+        const mergeBtn = document.getElementById('merge-btn');
+        const mergeBtnText = document.getElementById('merge-btn-text');
+
+        const previewModal = document.getElementById('preview-modal');
+        const previewModalTitle = document.getElementById('preview-modal-title');
+        const previewModalStats = document.getElementById('preview-modal-stats');
+        const previewIframe = document.getElementById('preview-iframe');
+        const modalDownloadBtn = document.getElementById('modal-download-btn');
+        const closePreviewBtn = document.getElementById('close-preview-btn');
+        const toastContainer = document.getElementById('toast-container');
+
+        // State Store
+        // Queue Item Structure:
+        // {
+        //   id: string,
+        //   type: 'pdf' | 'blank',
+        //   file?: File,
+        //   arrayBuffer?: ArrayBuffer,
+        //   pdfJsDoc?: PDFDocumentProxy,
+        //   name: string,
+        //   size: number,
+        //   pageCount: number,
+        //   rangeStr: string,
+        //   rangeError: string | null,
+        //   error: string | null,
+        //   isLoading: boolean,
+        //   drawerOpen: boolean,
+        //   coverThumb: string | null,
+        //   // Ordered sequence of active page entries (supports reordering, duplicates & per-page rotation!):
+        //   // Each entry: { uid: string, pageIndex: number (0-based), rotation: 0|90|180|270, thumbUrl: string|null }
+        //   activePages: Array<{ uid: string, pageIndex: number, rotation: number, thumbUrl: string | null }>,
+        //   // Cache of rendered thumbnails keyed by 0-based pageIndex
+        //   pageThumbCache: Record<number, string>
+        // }
+        let queueItems = [];
+        let lastPreviewBlobUrl = null;
+        let lastPreviewFilename = 'Merged_Document.pdf';
+
+        // Initialize SortableJS for smooth document queue reordering
+        new Sortable(fileList, {
+            animation: 240,
+            handle: '.drag-handle',
+            ghostClass: 'sortable-ghost',
+            dragClass: 'sortable-drag',
+            onEnd: () => {
+                const orderedIds = Array.from(fileList.children).map(li => li.dataset.id);
+                queueItems.sort((a, b) => orderedIds.indexOf(a.id) - orderedIds.indexOf(b.id));
+                updateSummaryStats();
+            }
+        });
+
+        // Theme Toggle (Defaults to Dark Mode)
+        themeToggleBtn.addEventListener('click', () => {
+            const isDark = htmlEl.classList.toggle('dark');
+            themeIcon.textContent = isDark ? '☀️' : '🌙';
+            themeLabel.textContent = isDark ? 'Light' : 'Dark';
+        });
+
+        // Utility: Format Bytes
+        function formatBytes(bytes) {
+            if (!bytes || bytes === 0) return '0 B';
+            const k = 1024;
+            const sizes = ['B', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(i > 1 ? 2 : 1)) + ' ' + sizes[i];
+        }
+
+        // Utility: Escape HTML safely
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+
+        // Utility: Unique ID
+        function uid(prefix = 'id') {
+            return `${prefix}_${Math.random().toString(36).substring(2, 10)}`;
+        }
+
+        // Utility: Non-blocking Toast Notification
+        function showToast(message, type = 'info') {
+            const toast = document.createElement('div');
+            const styles = {
+                success: 'bg-[#121216] text-[#f4f4f5] border-[#a3e635]',
+                error: 'bg-red-950 text-red-100 border-red-500',
+                info: 'bg-[#18181d] text-[#f4f4f5] border-[#2e2e38]'
+            };
+            const badges = {
+                success: 'bg-[#a3e635] text-[#09090b]',
+                error: 'bg-red-500 text-white',
+                info: 'bg-[#2e2e38] text-[#f4f4f5]'
+            };
+            const icons = { success: '✓', error: '!', info: '•' };
+
+            toast.className = `pointer-events-auto flex items-center gap-3 rounded-xl border-2 px-4 py-3 shadow-[0_6px_0_#000] text-xs sm:text-sm font-medium transition-all duration-300 translate-y-4 opacity-0 ${styles[type] || styles.info}`;
+            toast.innerHTML = `
+                <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold ${badges[type] || badges.info}">${icons[type] || '•'}</span>
+                <span class="flex-1">${escapeHtml(message)}</span>
+            `;
+
+            toastContainer.appendChild(toast);
+            requestAnimationFrame(() => toast.classList.remove('translate-y-4', 'opacity-0'));
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-2', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 3600);
+        }
+
+        /**
+         * Parse page range expressions:
+         * Supports "all", "odd", "even", "reverse", or comma-separated ranges like "1-3, 5, 8-6"
+         */
+        function parsePageRangeExpression(expr, totalPages) {
+            if (!totalPages || totalPages < 1) {
+                return { valid: false, indices: [], error: 'No pages available' };
+            }
+
+            const raw = (expr || '').trim().toLowerCase();
+            if (raw === '' || raw === 'all' || raw === '*') {
+                return {
+                    valid: true,
+                    indices: Array.from({ length: totalPages }, (_, i) => i),
+                    error: null
+                };
+            }
+
+            if (raw === 'odd') {
+                const indices = [];
+                for (let i = 0; i < totalPages; i += 2) indices.push(i);
+                return { valid: true, indices, error: null };
+            }
+
+            if (raw === 'even') {
+                const indices = [];
+                for (let i = 1; i < totalPages; i += 2) indices.push(i);
+                if (indices.length === 0) {
+                    return { valid: false, indices: [], error: 'Document has no even pages' };
+                }
+                return { valid: true, indices, error: null };
+            }
+
+            if (raw === 'reverse') {
+                const indices = Array.from({ length: totalPages }, (_, i) => totalPages - 1 - i);
+                return { valid: true, indices, error: null };
+            }
+
+            const parts = raw.split(',');
+            const indices = [];
+
+            for (const partRaw of parts) {
+                const part = partRaw.trim();
+                if (!part) continue;
+
+                if (/^\d+$/.test(part)) {
+                    const p = parseInt(part, 10);
+                    if (p < 1 || p > totalPages) {
+                        return { valid: false, indices: [], error: `Page ${p} out of bounds (1–${totalPages})` };
+                    }
+                    indices.push(p - 1);
+                } else if (/^(\d+)\s*-\s*(\d+)$/.test(part)) {
+                    const match = part.match(/^(\d+)\s*-\s*(\d+)$/);
+                    const start = parseInt(match[1], 10);
+                    const end = parseInt(match[2], 10);
+                    if (start < 1 || end > totalPages || start > end) {
+                        return { valid: false, indices: [], error: `Invalid range "${part}" (1–${totalPages})` };
+                    }
+                    for (let p = start; p <= end; p++) {
+                        indices.push(p - 1);
+                    }
+                } else {
+                    return { valid: false, indices: [], error: `Invalid syntax "${part}"` };
+                }
+            }
+
+            if (indices.length === 0) {
+                return { valid: false, indices: [], error: 'Select at least 1 page' };
+            }
+
+            return { valid: true, indices, error: null };
+        }
+
+        /**
+         * Convert activePages array back into a compact human-readable range string (e.g. "1-3, 5")
+         */
+        function serializeActivePagesToRange(activePages, totalPages) {
+            if (!activePages || activePages.length === 0) return '';
+            const oneBased = activePages.map(p => p.pageIndex + 1);
+
+            // Check if exact "all"
+            if (oneBased.length === totalPages && oneBased.every((val, idx) => val === idx + 1)) {
+                return 'all';
+            }
+
+            const chunks = [];
+            let i = 0;
+            while (i < oneBased.length) {
+                let start = oneBased[i];
+                let end = start;
+                while (i + 1 < oneBased.length && oneBased[i + 1] === end + 1) {
+                    end = oneBased[i + 1];
+                    i++;
+                }
+                chunks.push(start === end ? `${start}` : `${start}-${end}`);
+                i++;
+            }
+            return chunks.join(', ');
+        }
+
+        /**
+         * Render a specific 0-based page of a PDF.js document into a crisp PNG DataURL
+         */
+        async function renderPdfPageThumbnail(item, pageIndex, targetWidth = 140) {
+            if (item.pageThumbCache[pageIndex]) {
+                return item.pageThumbCache[pageIndex];
+            }
+            if (!item.pdfJsDoc) return null;
+
+            try {
+                const page = await item.pdfJsDoc.getPage(pageIndex + 1);
+                const baseViewport = page.getViewport({ scale: 1 });
+                const scale = targetWidth / baseViewport.width;
+                const viewport = page.getViewport({ scale });
+
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                canvas.width = Math.floor(viewport.width);
+                canvas.height = Math.floor(viewport.height);
+
+                await page.render({ canvasContext: ctx, viewport }).promise;
+                const dataUrl = canvas.toDataURL('image/png');
+                item.pageThumbCache[pageIndex] = dataUrl;
+                return dataUrl;
+            } catch (err) {
+                console.warn(`Failed rendering page ${pageIndex + 1}:`, err);
+                return null;
+            }
+        }
+
+        /**
+         * Ingest & Inspect Uploaded PDF Files
+         */
+        async function ingestFiles(fileListObj) {
+            const files = Array.from(fileListObj);
+            if (!files.length) return;
+
+            const validPdfs = files.filter(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+            const skipped = files.length - validPdfs.length;
+            if (skipped > 0) {
+                showToast(`Ignored ${skipped} non-PDF file${skipped > 1 ? 's' : ''}.`, 'error');
+            }
+            if (!validPdfs.length) return;
+
+            for (const file of validPdfs) {
+                const item = {
+                    id: uid('doc'),
+                    type: 'pdf',
+                    file,
+                    arrayBuffer: null,
+                    pdfJsDoc: null,
+                    name: file.name,
+                    size: file.size,
+                    pageCount: 0,
+                    rangeStr: 'all',
+                    rangeError: null,
+                    error: null,
+                    isLoading: true,
+                    drawerOpen: false,
+                    coverThumb: null,
+                    activePages: [],
+                    pageThumbCache: {}
+                };
+
+                queueItems.push(item);
+                renderQueue();
+
+                try {
+                    const buffer = await file.arrayBuffer();
+                    item.arrayBuffer = buffer;
+
+                    const { PDFDocument } = PDFLib;
+                    const doc = await PDFDocument.load(buffer);
+                    const totalPages = doc.getPageCount();
+
+                    if (totalPages === 0) {
+                        item.error = 'Empty PDF (0 pages)';
+                    } else {
+                        item.pageCount = totalPages;
+                        item.activePages = Array.from({ length: totalPages }, (_, idx) => ({
+                            uid: uid('pg'),
+                            pageIndex: idx,
+                            rotation: 0,
+                            thumbUrl: null
+                        }));
+
+                        if (window.pdfjsLib) {
+                            const bufferClone = buffer.slice(0);
+                            item.pdfJsDoc = await pdfjsLib.getDocument({ data: bufferClone }).promise;
+                            const firstThumb = await renderPdfPageThumbnail(item, 0, 140);
+                            item.coverThumb = firstThumb;
+                            if (item.activePages[0]) {
+                                item.activePages[0].thumbUrl = firstThumb;
+                            }
+                        }
+                    }
+                } catch (err) {
+                    const msg = (err && err.message) ? err.message.toLowerCase() : '';
+                    if (msg.includes('encrypt') || msg.includes('password')) {
+                        item.error = 'Password-protected PDF (unlock first)';
+                    } else {
+                        item.error = 'Malformed or unreadable PDF';
+                    }
+                } finally {
+                    item.isLoading = false;
+                    renderQueue();
+                }
+            }
+        }
+
+        // Full-Window Drag-and-Drop & Dropzone Listeners
+        let windowDragCounter = 0;
+
+        window.addEventListener('dragenter', (e) => {
+            e.preventDefault();
+            if (e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')) {
+                windowDragCounter++;
+                windowDropOverlay.classList.remove('hidden');
+                windowDropOverlay.classList.add('flex');
+            }
+        });
+
+        window.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            windowDragCounter = Math.max(0, windowDragCounter - 1);
+            if (windowDragCounter === 0) {
+                windowDropOverlay.classList.add('hidden');
+                windowDropOverlay.classList.remove('flex');
+            }
+        });
+
+        window.addEventListener('dragover', (e) => e.preventDefault());
+
+        window.addEventListener('drop', (e) => {
+            e.preventDefault();
+            windowDragCounter = 0;
+            windowDropOverlay.classList.add('hidden');
+            windowDropOverlay.classList.remove('flex');
+            dropZone.classList.remove('dropzone-active');
+
+            if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                ingestFiles(e.dataTransfer.files);
+            }
+        });
+
+        dropZone.addEventListener('click', () => fileInput.click());
+        dropZone.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                fileInput.click();
+            }
+        });
+
+        dropZone.addEventListener('dragover', () => dropZone.classList.add('dropzone-active'));
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dropzone-active'));
+
+        fileInput.addEventListener('change', (e) => {
+            ingestFiles(e.target.files);
+            fileInput.value = '';
+        });
+
+        // Smart Toolbar Controls
+        sortAzBtn.addEventListener('click', () => {
+            queueItems.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+            renderQueue();
+            showToast('Sorted queue A–Z', 'info');
+        });
+
+        sortPagesBtn.addEventListener('click', () => {
+            queueItems.sort((a, b) => (b.activePages?.length || 0) - (a.activePages?.length || 0));
+            renderQueue();
+            showToast('Sorted by page count', 'info');
+        });
+
+        reverseBtn.addEventListener('click', () => {
+            queueItems.reverse();
+            renderQueue();
+            showToast('Reversed queue order', 'info');
+        });
+
+        addBlankBtn.addEventListener('click', () => {
+            queueItems.push({
+                id: uid('blank'),
+                type: 'blank',
+                name: 'Blank Separator Page',
+                size: 1024,
+                pageCount: 1,
+                rangeStr: '1',
+                rangeError: null,
+                error: null,
+                isLoading: false,
+                drawerOpen: false,
+                coverThumb: null,
+                activePages: [{ uid: uid('pg'), pageIndex: 0, rotation: 0, thumbUrl: null }],
+                pageThumbCache: {}
+            });
+            renderQueue();
+            showToast('Inserted blank separator page', 'success');
+        });
+
+        clearAllBtn.addEventListener('click', () => {
+            queueItems = [];
+            renderQueue();
+            showToast('Workspace cleared', 'info');
+        });
+
+        // Metadata Drawer Toggle
+        toggleMetadataBtn.addEventListener('click', () => {
+            const isHidden = metadataDrawer.classList.toggle('hidden');
+            toggleMetadataBtn.textContent = isHidden ? 'Meta ▾' : 'Meta ▴';
+        });
+
+        // Queue Item Actions
+        window.removeQueueItem = (id) => {
+            queueItems = queueItems.filter(item => item.id !== id);
+            renderQueue();
+        };
+
+        window.moveQueueItem = (id, delta) => {
+            const idx = queueItems.findIndex(item => item.id === id);
+            const target = idx + delta;
+            if (idx === -1 || target < 0 || target >= queueItems.length) return;
+            [queueItems[idx], queueItems[target]] = [queueItems[target], queueItems[idx]];
+            renderQueue();
+        };
+
+        window.duplicateQueueItem = (id) => {
+            const idx = queueItems.findIndex(item => item.id === id);
+            if (idx === -1) return;
+            const orig = queueItems[idx];
+            const clone = {
+                ...orig,
+                id: uid(orig.type),
+                drawerOpen: false,
+                activePages: orig.activePages.map(p => ({ ...p, uid: uid('pg') }))
+            };
+            queueItems.splice(idx + 1, 0, clone);
+            renderQueue();
+            showToast(`Duplicated "${orig.name}"`, 'info');
+        };
+
+        // Rotate all active pages in a document by +90 deg CW
+        window.rotateDocumentAllPages = (id) => {
+            const item = queueItems.find(i => i.id === id);
+            if (!item || item.error) return;
+            item.activePages.forEach(p => {
+                p.rotation = (p.rotation + 90) % 360;
+            });
+            renderQueue();
+        };
+
+        // Apply Quick Preset ("all", "odd", "even", "first", "reverse")
+        window.applyQuickPreset = (id, preset) => {
+            const item = queueItems.find(i => i.id === id);
+            if (!item || item.error || item.type !== 'pdf') return;
+
+            let expr = preset;
+            if (preset === 'first') expr = '1';
+
+            const parsed = parsePageRangeExpression(expr, item.pageCount);
+            if (!parsed.valid) {
+                showToast(parsed.error, 'error');
+                return;
+            }
+
+            // Preserve existing rotation if page was already active
+            const existingRotMap = {};
+            item.activePages.forEach(p => { existingRotMap[p.pageIndex] = p.rotation; });
+
+            item.rangeStr = expr;
+            item.rangeError = null;
+            item.activePages = parsed.indices.map(pageIndex => ({
+                uid: uid('pg'),
+                pageIndex,
+                rotation: existingRotMap[pageIndex] || 0,
+                thumbUrl: item.pageThumbCache[pageIndex] || null
+            }));
+
+            renderQueue();
+            if (item.drawerOpen) {
+                hydrateDrawerThumbnails(item.id);
+            }
+        };
+
+        // Handle Text Page Range Input
+        window.handleRangeInput = (id, value) => {
+            const item = queueItems.find(i => i.id === id);
+            if (!item || item.error) return;
+
+            item.rangeStr = value;
+            const parsed = parsePageRangeExpression(value, item.pageCount);
+
+            if (parsed.valid) {
+                const existingRotMap = {};
+                item.activePages.forEach(p => { existingRotMap[p.pageIndex] = p.rotation; });
+
+                item.rangeError = null;
+                item.activePages = parsed.indices.map(pageIndex => ({
+                    uid: uid('pg'),
+                    pageIndex,
+                    rotation: existingRotMap[pageIndex] || 0,
+                    thumbUrl: item.pageThumbCache[pageIndex] || null
+                }));
+            } else {
+                item.rangeError = parsed.error;
+            }
+
+            // Update card inline UI without stealing input focus
+            const cardEl = document.querySelector(`[data-id="${id}"]`);
+            if (cardEl) {
+                const inputEl = cardEl.querySelector('.range-input');
+                const badgeEl = cardEl.querySelector('.selected-badge');
+                const errEl = cardEl.querySelector('.range-error-text');
+
+                if (item.rangeError) {
+                    inputEl.classList.add('border-red-500', 'bg-red-950/30');
+                    badgeEl.textContent = '0 selected';
+                    errEl.textContent = item.rangeError;
+                    errEl.classList.remove('hidden');
+                } else {
+                    inputEl.classList.remove('border-red-500', 'bg-red-950/30');
+                    badgeEl.textContent = `${item.activePages.length} of ${item.pageCount} pg`;
+                    errEl.classList.add('hidden');
+                }
+            }
+
+            updateSummaryStats();
+        };
+
+        // Toggle Visual Page Organizer Drawer
+        window.togglePageDrawer = async (id) => {
+            const item = queueItems.find(i => i.id === id);
+            if (!item || item.error || item.type !== 'pdf') return;
+            item.drawerOpen = !item.drawerOpen;
+            renderQueue();
+            if (item.drawerOpen) {
+                await hydrateDrawerThumbnails(id);
+            }
+        };
+
+        // Render all page thumbnails lazily when drawer opens
+        async function hydrateDrawerThumbnails(id) {
+            const item = queueItems.find(i => i.id === id);
+            if (!item || !item.drawerOpen || !item.pdfJsDoc) return;
+
+            for (let pageIdx = 0; pageIdx < item.pageCount; pageIdx++) {
+                if (!item.drawerOpen) break;
+                const thumb = await renderPdfPageThumbnail(item, pageIdx, 150);
+                if (thumb) {
+                    const imgEls = document.querySelectorAll(`[data-drawer-thumb="${id}_${pageIdx}"]`);
+                    imgEls.forEach(img => {
+                        img.src = thumb;
+                        img.classList.remove('opacity-0');
+                    });
+                }
+            }
+        }
+
+        // Visual Drawer Action: Toggle include/exclude for a source page
+        window.toggleSourcePageInDrawer = (docId, pageIndex) => {
+            const item = queueItems.find(i => i.id === docId);
+            if (!item) return;
+
+            const existingMatches = item.activePages.filter(p => p.pageIndex === pageIndex);
+            if (existingMatches.length > 0) {
+                // Exclude all instances of this source page (ensure at least 1 page remains or show warning)
+                if (item.activePages.length <= existingMatches.length) {
+                    showToast('At least 1 page must remain selected', 'error');
+                    return;
+                }
+                item.activePages = item.activePages.filter(p => p.pageIndex !== pageIndex);
+            } else {
+                // Include page in ascending position
+                const newEntry = {
+                    uid: uid('pg'),
+                    pageIndex,
+                    rotation: 0,
+                    thumbUrl: item.pageThumbCache[pageIndex] || null
+                };
+                const insertPos = item.activePages.findIndex(p => p.pageIndex > pageIndex);
+                if (insertPos === -1) {
+                    item.activePages.push(newEntry);
+                } else {
+                    item.activePages.splice(insertPos, 0, newEntry);
+                }
+            }
+
+            item.rangeError = null;
+            item.rangeStr = serializeActivePagesToRange(item.activePages, item.pageCount);
+            renderQueue();
+            hydrateDrawerThumbnails(docId);
+        };
+
+        // Visual Drawer Action: Rotate a single page entry (+90 deg)
+        window.rotateSingleActivePage = (docId, pageUid, event) => {
+            event.stopPropagation();
+            const item = queueItems.find(i => i.id === docId);
+            if (!item) return;
+            const target = item.activePages.find(p => p.uid === pageUid);
+            if (!target) return;
+            target.rotation = (target.rotation + 90) % 360;
+            renderQueue();
+            hydrateDrawerThumbnails(docId);
+        };
+
+        // Visual Drawer Action: Duplicate a single page entry right next to itself
+        window.duplicateSingleActivePage = (docId, pageUid, event) => {
+            event.stopPropagation();
+            const item = queueItems.find(i => i.id === docId);
+            if (!item) return;
+            const idx = item.activePages.findIndex(p => p.uid === pageUid);
+            if (idx === -1) return;
+            const orig = item.activePages[idx];
+            item.activePages.splice(idx + 1, 0, {
+                ...orig,
+                uid: uid('pg')
+            });
+            item.rangeError = null;
+            item.rangeStr = serializeActivePagesToRange(item.activePages, item.pageCount);
+            renderQueue();
+            hydrateDrawerThumbnails(docId);
+            showToast(`Duplicated page ${orig.pageIndex + 1}`, 'info');
+        };
+
+        // Visual Drawer Action: Remove a specific active page instance (useful when duplicated)
+        window.removeSingleActivePage = (docId, pageUid, event) => {
+            event.stopPropagation();
+            const item = queueItems.find(i => i.id === docId);
+            if (!item) return;
+            if (item.activePages.length <= 1) {
+                showToast('At least 1 page must remain selected', 'error');
+                return;
+            }
+            item.activePages = item.activePages.filter(p => p.uid !== pageUid);
+            item.rangeError = null;
+            item.rangeStr = serializeActivePagesToRange(item.activePages, item.pageCount);
+            renderQueue();
+            hydrateDrawerThumbnails(docId);
+        };
+
+        // Update Telemetry & CTA Button States
+        function updateSummaryStats() {
+            const validItems = queueItems.filter(i => !i.error && !i.isLoading);
+            const totalOutputPages = validItems.reduce((sum, i) => sum + (i.rangeError ? 0 : i.activePages.length), 0);
+            const estimatedBytes = validItems.reduce((sum, i) => {
+                if (i.type === 'blank') return sum + 1024;
+                if (!i.pageCount || i.rangeError) return sum;
+                const ratio = i.activePages.length / i.pageCount;
+                return sum + Math.round(i.size * ratio);
+            }, 0);
+
+            const hasRangeErrors = validItems.some(i => Boolean(i.rangeError));
+            const isLoading = queueItems.some(i => i.isLoading);
+
+            statFiles.textContent = `${queueItems.length} ${queueItems.length === 1 ? 'doc' : 'docs'}`;
+            statPages.textContent = `${totalOutputPages} ${totalOutputPages === 1 ? 'page' : 'pages'}`;
+            statSize.textContent = `~${formatBytes(estimatedBytes)}`;
+
+            const hasItems = queueItems.length > 0;
+            toolbar.classList.toggle('hidden', !hasItems);
+            emptyHint.classList.toggle('hidden', hasItems);
+            mergePanel.classList.toggle('hidden', !hasItems);
+
+            const ready = validItems.length >= 1 && totalOutputPages >= 1 && !hasRangeErrors && !isLoading;
+            mergeBtn.disabled = !ready;
+            previewBtn.disabled = !ready;
+        }
+
+        // Render Complete Document Queue
+        function renderQueue() {
+            fileList.innerHTML = '';
+
+            queueItems.forEach((item, index) => {
+                const li = document.createElement('li');
+                li.dataset.id = item.id;
+                li.className = `studio-surface rounded-2xl p-3.5 sm:p-4 ${item.error ? '!border-red-500 bg-red-950/15' : ''}`;
+
+                // Cover Thumbnail HTML
+                let coverHtml = '';
+                const baseRotation = (!item.error && item.activePages[0]) ? item.activePages[0].rotation : 0;
+
+                if (item.type === 'blank') {
+                    coverHtml = `
+                        <div class="flex h-16 w-12 sm:h-[76px] sm:w-14 shrink-0 flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#a3e635] bg-[#18181d] font-mono text-[10px] font-bold text-[#a3e635]">
+                            <span>BLANK</span>
+                            <span class="text-[9px] opacity-70">A4</span>
+                        </div>`;
+                } else if (item.isLoading) {
+                    coverHtml = `
+                        <div class="flex h-16 w-12 sm:h-[76px] sm:w-14 shrink-0 items-center justify-center rounded-xl border-2 border-[#2e2e38] bg-[#18181d]">
+                            <div class="h-4 w-4 animate-spin rounded-full border-2 border-[#a3e635] border-t-transparent"></div>
+                        </div>`;
+                } else if (item.error) {
+                    coverHtml = `
+                        <div class="flex h-16 w-12 sm:h-[76px] sm:w-14 shrink-0 items-center justify-center rounded-xl border-2 border-red-500 bg-red-500/15 font-mono text-lg font-bold text-red-400">
+                            !
+                        </div>`;
+                } else if (item.coverThumb) {
+                    coverHtml = `
+                        <div class="relative flex h-16 w-12 sm:h-[76px] sm:w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border-2 border-neutral-950 dark:border-[#2e2e38] bg-white">
+                            <img src="${item.coverThumb}" alt="Cover preview"
+                                 style="transform: rotate(${baseRotation}deg)"
+                                 class="h-full w-full object-cover object-top transition-transform duration-200">
+                        </div>`;
+                } else {
+                    coverHtml = `
+                        <div class="flex h-16 w-12 sm:h-[76px] sm:w-14 shrink-0 items-center justify-center rounded-xl border-2 border-[#2e2e38] bg-[#18181d] font-mono text-xs font-bold text-[#8e8e9a]">
+                            PDF
+                        </div>`;
+                }
+
+                // Controls Body HTML
+                let controlsHtml = '';
+                if (item.type === 'blank') {
+                    controlsHtml = `
+                        <p class="mt-1 font-mono text-xs text-neutral-500 dark:text-[#8e8e9a]">
+                            Standard Letter/A4 clean divider page inserted into output stream.
+                        </p>`;
+                } else if (item.isLoading) {
+                    controlsHtml = `
+                        <p class="mt-1.5 font-mono text-xs text-[#a3e635]">Parsing PDF structure &amp; rendering preview...</p>`;
+                } else if (item.error) {
+                    controlsHtml = `
+                        <div class="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1 font-mono text-xs font-semibold text-red-400">
+                            <span>${escapeHtml(item.error)}</span>
+                        </div>`;
+                } else {
+                    const selectedCount = item.rangeError ? 0 : item.activePages.length;
+                    const rotatedCount = item.activePages.filter(p => p.rotation !== 0).length;
+
+                    controlsHtml = `
+                        <!-- Page Range & Quick Filter Presets -->
+                        <div class="mt-2.5 flex flex-wrap items-center gap-2">
+                            <div class="flex items-center gap-1.5">
+                                <span class="font-mono text-[11px] font-semibold uppercase text-neutral-500 dark:text-[#8e8e9a]">Pages:</span>
+                                <input type="text"
+                                       value="${escapeHtml(item.rangeStr)}"
+                                       oninput="handleRangeInput('${item.id}', this.value)"
+                                       placeholder="all or 1-3, 5"
+                                       aria-label="Page range for ${escapeHtml(item.name)}"
+                                       class="range-input w-28 sm:w-32 rounded-lg border-2 ${item.rangeError ? 'border-red-500 bg-red-950/30' : 'border-neutral-950 dark:border-[#2e2e38] focus:dark:border-[#a3e635]'} bg-neutral-50 dark:bg-[#18181d] px-2.5 py-1 font-mono text-xs text-neutral-950 dark:text-[#f4f4f5] focus:outline-none">
+                            </div>
+
+                            <span class="selected-badge rounded-lg border border-[#a3e635]/40 bg-[#a3e635]/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-neutral-900 dark:text-[#a3e635]">
+                                ${item.rangeError ? '0 selected' : `${selectedCount} of ${item.pageCount} pg`}
+                            </span>
+
+                            ${rotatedCount > 0 ? `
+                                <span class="rounded-lg border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-600 dark:text-amber-300">
+                                    ↻ ${rotatedCount} rotated
+                                </span>
+                            ` : ''}
+                        </div>
+
+                        <p class="range-error-text mt-1 font-mono text-[11px] font-semibold text-red-400 ${item.rangeError ? '' : 'hidden'}">
+                            ${item.rangeError ? escapeHtml(item.rangeError) : ''}
+                        </p>
+
+                        <!-- Quick Filter Pills + Rotate Doc + Visual Page Drawer Trigger -->
+                        <div class="mt-2.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                            <button type="button" onclick="applyQuickPreset('${item.id}', 'all')"
+                                    class="rounded-md border border-neutral-300 dark:border-[#2e2e38] hover:border-[#a3e635] bg-neutral-100 dark:bg-[#18181d] px-2 py-0.5 text-neutral-700 dark:text-[#8e8e9a] hover:dark:text-[#f4f4f5]">
+                                All
+                            </button>
+                            <button type="button" onclick="applyQuickPreset('${item.id}', 'odd')"
+                                    class="rounded-md border border-neutral-300 dark:border-[#2e2e38] hover:border-[#a3e635] bg-neutral-100 dark:bg-[#18181d] px-2 py-0.5 text-neutral-700 dark:text-[#8e8e9a] hover:dark:text-[#f4f4f5]">
+                                Odd
+                            </button>
+                            <button type="button" onclick="applyQuickPreset('${item.id}', 'even')"
+                                    class="rounded-md border border-neutral-300 dark:border-[#2e2e38] hover:border-[#a3e635] bg-neutral-100 dark:bg-[#18181d] px-2 py-0.5 text-neutral-700 dark:text-[#8e8e9a] hover:dark:text-[#f4f4f5]">
+                                Even
+                            </button>
+                            <button type="button" onclick="applyQuickPreset('${item.id}', 'first')"
+                                    class="rounded-md border border-neutral-300 dark:border-[#2e2e38] hover:border-[#a3e635] bg-neutral-100 dark:bg-[#18181d] px-2 py-0.5 text-neutral-700 dark:text-[#8e8e9a] hover:dark:text-[#f4f4f5]">
+                                1st Only
+                            </button>
+                            <button type="button" onclick="applyQuickPreset('${item.id}', 'reverse')"
+                                    class="rounded-md border border-neutral-300 dark:border-[#2e2e38] hover:border-[#a3e635] bg-neutral-100 dark:bg-[#18181d] px-2 py-0.5 text-neutral-700 dark:text-[#8e8e9a] hover:dark:text-[#f4f4f5]">
+                                Reverse
+                            </button>
+
+                            <span class="mx-0.5 text-neutral-400 dark:text-[#2e2e38]">|</span>
+
+                            <button type="button" onclick="rotateDocumentAllPages('${item.id}')"
+                                    title="Rotate all selected pages 90° clockwise"
+                                    class="rounded-md border border-neutral-300 dark:border-[#2e2e38] hover:border-[#a3e635] bg-neutral-100 dark:bg-[#18181d] px-2 py-0.5 font-semibold text-neutral-800 dark:text-[#f4f4f5]">
+                                ↻ 90° All
+                            </button>
+
+                            <button type="button" onclick="togglePageDrawer('${item.id}')"
+                                    class="rounded-md border ${item.drawerOpen ? 'border-[#a3e635] bg-[#a3e635] text-[#09090b]' : 'border-neutral-950 dark:border-[#a3e635]/60 bg-neutral-900 dark:bg-[#a3e635]/10 text-white dark:text-[#a3e635]'} px-2.5 py-0.5 font-bold transition-colors">
+                                ${item.drawerOpen ? '▾ Hide Pages' : '▸ Inspect & Pick Pages'}
+                            </button>
+                        </div>
+                    `;
+                }
+
+                // Expandable Visual Page Grid Drawer HTML
+                let drawerHtml = '';
+                if (item.drawerOpen && item.type === 'pdf' && !item.error) {
+                    // Build visual grid showing:
+                    // 1) Active ordered page cards (supports rotation & duplication)
+                    // 2) Excluded source page cards (greyed out, click to re-include)
+                    const activeSet = new Set(item.activePages.map(p => p.pageIndex));
+
+                    const activeCardsHtml = item.activePages.map((pgEntry, seqIdx) => {
+                        const cachedSrc = item.pageThumbCache[pgEntry.pageIndex] || '';
+                        return `
+                            <div class="group relative flex flex-col rounded-xl border-2 border-[#a3e635] bg-[#121216] p-2 shadow-[0_3px_0_#000]">
+                                <div class="mb-1.5 flex items-center justify-between font-mono text-[10px]">
+                                    <span class="rounded bg-[#a3e635] px-1.5 py-0.2 font-bold text-[#09090b]">
+                                        P.${pgEntry.pageIndex + 1}
+                                    </span>
+                                    <span class="text-[#8e8e9a]">#${seqIdx + 1}</span>
+                                </div>
+
+                                <div onclick="toggleSourcePageInDrawer('${item.id}', ${pgEntry.pageIndex})"
+                                     title="Click to exclude page ${pgEntry.pageIndex + 1}"
+                                     class="relative flex aspect-[3/4] w-full cursor-pointer items-center justify-center overflow-hidden rounded-lg bg-white">
+                                    <img data-drawer-thumb="${item.id}_${pgEntry.pageIndex}"
+                                         src="${cachedSrc}"
+                                         alt="Page ${pgEntry.pageIndex + 1}"
+                                         style="transform: rotate(${pgEntry.rotation}deg)"
+                                         class="h-full w-full object-contain transition-transform duration-200 ${cachedSrc ? '' : 'opacity-0'}">
+                                    ${pgEntry.rotation ? `<span class="absolute bottom-1 right-1 rounded bg-black/80 px-1 font-mono text-[9px] font-bold text-[#a3e635]">${pgEntry.rotation}°</span>` : ''}
+                                </div>
+
+                                <!-- Per-Page Micro Actions: Rotate, Duplicate, Remove Instance -->
+                                <div class="mt-2 grid grid-cols-3 gap-1 font-mono text-[10px]">
+                                    <button type="button"
+                                            onclick="rotateSingleActivePage('${item.id}', '${pgEntry.uid}', event)"
+                                            title="Rotate page 90° CW"
+                                            class="rounded border border-[#2e2e38] hover:border-[#a3e635] bg-[#18181d] py-1 text-center font-bold text-[#f4f4f5]">
+                                        ↻
+                                    </button>
+                                    <button type="button"
+                                            onclick="duplicateSingleActivePage('${item.id}', '${pgEntry.uid}', event)"
+                                            title="Duplicate this page"
+                                            class="rounded border border-[#2e2e38] hover:border-[#a3e635] bg-[#18181d] py-1 text-center font-bold text-[#f4f4f5]">
+                                        +1
+                                    </button>
+                                    <button type="button"
+                                            onclick="removeSingleActivePage('${item.id}', '${pgEntry.uid}', event)"
+                                            title="Remove this page"
+                                            class="rounded border border-[#2e2e38] hover:border-red-500 bg-[#18181d] py-1 text-center font-bold text-red-400">
+                                        ✕
+                                    </button>
+                                </div>
+                            </div>
+                        `;
+                    }).join('');
+
+                    // Excluded source pages (if user deselected any)
+                    const excludedIndices = [];
+                    for (let p = 0; p < item.pageCount; p++) {
+                        if (!activeSet.has(p)) excludedIndices.push(p);
+                    }
+
+                    const excludedCardsHtml = excludedIndices.map(pageIdx => {
+                        const cachedSrc = item.pageThumbCache[pageIdx] || '';
+                        return `
+                            <div onclick="toggleSourcePageInDrawer('${item.id}', ${pageIdx})"
+                                 title="Excluded — Click to include page ${pageIdx + 1}"
+                                 class="flex cursor-pointer flex-col rounded-xl border-2 border-dashed border-[#2e2e38] hover:border-[#a3e635] bg-[#121216]/60 p-2 opacity-50 hover:opacity-95 transition-opacity">
+                                <div class="mb-1.5 flex items-center justify-between font-mono text-[10px]">
+                                    <span class="rounded bg-[#2e2e38] px-1.5 py-0.2 font-bold text-[#8e8e9a]">P.${pageIdx + 1}</span>
+                                    <span class="text-[#8e8e9a]">SKIP</span>
+                                </div>
+                                <div class="flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded-lg bg-neutral-200 grayscale">
+                                    <img data-drawer-thumb="${item.id}_${pageIdx}"
+                                         src="${cachedSrc}"
+                                         alt="Excluded page ${pageIdx + 1}"
+                                         class="h-full w-full object-contain ${cachedSrc ? '' : 'opacity-0'}">
+                                </div>
+                                <div class="mt-2 rounded border border-[#2e2e38] bg-[#18181d] py-1 text-center font-mono text-[10px] text-[#a3e635]">
+                                    + Include
+                                </div>
+                            </div>
+                        `;
+                    }).join('');
+
+                    drawerHtml = `
+                        <div class="mt-4 rounded-xl border-2 border-[#2e2e38] bg-[#09090b] p-3.5">
+                            <div class="mb-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[#8e8e9a]">
+                                <span>Click thumbnail to toggle · <strong class="text-[#f4f4f5]">↻</strong> rotate · <strong class="text-[#f4f4f5]">+1</strong> duplicate</span>
+                                <span class="text-[#a3e635]">${item.activePages.length} active</span>
+                            </div>
+                            <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2.5 max-h-80 overflow-y-auto pr-1">
+                                ${activeCardsHtml}
+                                ${excludedCardsHtml}
+                            </div>
+                        </div>
+                    `;
+                }
+
+                li.innerHTML = `
+                    <div class="flex items-start gap-3">
+                        <!-- Drag Handle -->
+                        <div class="drag-handle flex flex-col items-center justify-center self-stretch px-1 cursor-grab active:cursor-grabbing text-neutral-400 dark:text-[#8e8e9a] hover:dark:text-[#a3e635] select-none"
+                             title="Drag to reorder document">
+                            <span class="mb-1 font-mono text-[10px] font-bold opacity-70">#${index + 1}</span>
+                            <svg class="h-4 w-4" fill="currentColor" viewBox="0 0 20 20">
+                                <path d="M7 2a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 2zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 8zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 14zm6-8a2 2 0 1 0-.001-4.001A2 2 0 0 0 13 6zm0 2a2 2 0 1 0 .001 4.001A2 2 0 0 0 13 8zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 13 14z"/>
+                            </svg>
+                        </div>
+
+                        <!-- Thumbnail -->
+                        ${coverHtml}
+
+                        <!-- File Metadata & Controls -->
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-2">
+                                <h3 class="truncate text-sm sm:text-base font-semibold text-neutral-950 dark:text-[#f4f4f5]" title="${escapeHtml(item.name)}">
+                                    ${escapeHtml(item.name)}
+                                </h3>
+                            </div>
+                            <div class="mt-0.5 font-mono text-xs text-neutral-500 dark:text-[#8e8e9a]">
+                                ${item.type === 'blank'
+                                    ? '1 blank divider page'
+                                    : item.error
+                                        ? formatBytes(item.size)
+                                        : `${item.pageCount} ${item.pageCount === 1 ? 'page' : 'pages'} · ${formatBytes(item.size)}`}
+                            </div>
+                            ${controlsHtml}
+                        </div>
+
+                        <!-- Right Utility Cluster: Remove, Duplicate, Move Up/Down -->
+                        <div class="flex shrink-0 flex-col items-end justify-between self-stretch gap-2">
+                            <div class="flex items-center gap-1">
+                                <button type="button"
+                                        onclick="duplicateQueueItem('${item.id}')"
+                                        title="Duplicate document in queue"
+                                        aria-label="Duplicate ${escapeHtml(item.name)}"
+                                        class="tactile-btn-sm flex h-7 w-7 items-center justify-center rounded-lg border border-neutral-950 dark:border-[#2e2e38] hover:dark:border-[#a3e635] bg-white dark:bg-[#18181d] font-mono text-xs font-bold text-neutral-900 dark:text-[#f4f4f5]">
+                                    ⧉
+                                </button>
+                                <button type="button"
+                                        onclick="removeQueueItem('${item.id}')"
+                                        title="Remove from queue"
+                                        aria-label="Remove ${escapeHtml(item.name)}"
+                                        class="tactile-btn-sm flex h-7 w-7 items-center justify-center rounded-lg border border-red-500/50 bg-red-500/15 hover:bg-red-600 font-mono text-xs font-bold text-red-500 hover:text-white">
+                                    ✕
+                                </button>
+                            </div>
+
+                            <div class="mt-auto flex items-center gap-1">
+                                <button type="button"
+                                        onclick="moveQueueItem('${item.id}', -1)"
+                                        ${index === 0 ? 'disabled' : ''}
+                                        title="Move up"
+                                        aria-label="Move ${escapeHtml(item.name)} up"
+                                        class="tactile-btn-sm flex h-6 w-6 items-center justify-center rounded-md border border-neutral-950 dark:border-[#2e2e38] hover:dark:border-[#f4f4f5] bg-white dark:bg-[#18181d] font-mono text-xs font-bold text-neutral-900 dark:text-[#f4f4f5] disabled:opacity-25 disabled:pointer-events-none">
+                                    ↑
+                                </button>
+                                <button type="button"
+                                        onclick="moveQueueItem('${item.id}', 1)"
+                                        ${index === queueItems.length - 1 ? 'disabled' : ''}
+                                        title="Move down"
+                                        aria-label="Move ${escapeHtml(item.name)} down"
+                                        class="tactile-btn-sm flex h-6 w-6 items-center justify-center rounded-md border border-neutral-950 dark:border-[#2e2e38] hover:dark:border-[#f4f4f5] bg-white dark:bg-[#18181d] font-mono text-xs font-bold text-neutral-900 dark:text-[#f4f4f5] disabled:opacity-25 disabled:pointer-events-none">
+                                    ↓
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    ${drawerHtml}
+                `;
+
+                fileList.appendChild(li);
+            });
+
+            updateSummaryStats();
+        }
+
+        /**
+         * Core Compiler: Builds the merged PDF Uint8Array in memory with
+         * per-page rotation, blank divider pages, optional page number stamps & metadata.
+         */
+        async function compileMergedPdf(onProgress) {
+            const { PDFDocument, StandardFonts, rgb, degrees } = PDFLib;
+            const validItems = queueItems.filter(i => !i.error && !i.rangeError && i.activePages.length > 0);
+            if (!validItems.length) {
+                throw new Error('No valid pages selected to merge.');
+            }
+
+            const mergedPdf = await PDFDocument.create();
+
+            // Apply optional PDF metadata
+            const customTitle = (metaTitleInput.value || '').trim();
+            const customAuthor = (metaAuthorInput.value || '').trim();
+            if (customTitle) mergedPdf.setTitle(customTitle);
+            if (customAuthor) mergedPdf.setAuthor(customAuthor);
+            mergedPdf.setProducer('PDF Studio (Client-Side)');
+
+            for (let i = 0; i < validItems.length; i++) {
+                const item = validItems[i];
+                if (onProgress) onProgress(`Processing ${i + 1}/${validItems.length}...`);
+
+                if (item.type === 'blank') {
+                    // Add standard A4 blank page (595.28 x 841.89 pt)
+                    mergedPdf.addPage([595.28, 841.89]);
+                    continue;
+                }
+
+                const buffer = item.arrayBuffer || await item.file.arrayBuffer();
+                const sourceDoc = await PDFDocument.load(buffer);
+
+                // Extract requested page indices in exact user-curated order
+                const indicesToCopy = item.activePages.map(p => p.pageIndex);
+                const copiedPages = await mergedPdf.copyPages(sourceDoc, indicesToCopy);
+
+                copiedPages.forEach((copiedPage, idx) => {
+                    const extraRotation = item.activePages[idx].rotation || 0;
+                    if (extraRotation !== 0) {
+                        const existingAngle = copiedPage.getRotation().angle || 0;
+                        copiedPage.setRotation(degrees((existingAngle + extraRotation) % 360));
+                    }
+                    mergedPdf.addPage(copiedPage);
+                });
+            }
+
+            // Optional Subtle Footer Page Number Stamp ("Page X of Y")
+            const allPages = mergedPdf.getPages();
+            const totalCount = allPages.length;
+
+            if (stampPagesCheckbox.checked && totalCount > 0) {
+                if (onProgress) onProgress('Stamping page numbers...');
+                const font = await mergedPdf.embedFont(StandardFonts.Helvetica);
+                const fontSize = 9.5;
+
+                allPages.forEach((page, idx) => {
+                    const { width } = page.getSize();
+                    const label = `Page ${idx + 1} of ${totalCount}`;
+                    const textWidth = font.widthOfTextAtSize(label, fontSize);
+                    const x = (width - textWidth) / 2;
+                    const y = 18;
+
+                    // Subtle pill backdrop for contrast on both light & dark PDF pages
+                    page.drawRectangle({
+                        x: x - 8,
+                        y: y - 3,
+                        width: textWidth + 16,
+                        height: fontSize + 6,
+                        color: rgb(0.96, 0.96, 0.97),
+                        opacity: 0.85
+                    });
+
+                    page.drawText(label, {
+                        x,
+                        y,
+                        size: fontSize,
+                        font,
+                        color: rgb(0.15, 0.15, 0.18)
+                    });
+                });
+            }
+
+            if (onProgress) onProgress('Finalizing PDF...');
+            const bytes = await mergedPdf.save();
+            return { bytes, pageCount: totalCount };
+        }
+
+        function getSanitizedOutputName() {
+            let name = (outputFilenameInput.value || '').trim() || 'Merged_Document.pdf';
+            if (!name.toLowerCase().endsWith('.pdf')) {
+                name += '.pdf';
+            }
+            return name;
+        }
+
+        function triggerBlobDownload(blobUrl, filename) {
+            const link = document.createElement('a');
+            link.href = blobUrl;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        // Action 1: Live Merged PDF Preview Modal
+        previewBtn.addEventListener('click', async () => {
+            previewBtn.disabled = true;
+            mergeBtn.disabled = true;
+            previewBtnText.textContent = 'Building preview...';
+
+            try {
+                const { bytes, pageCount } = await compileMergedPdf((status) => {
+                    previewBtnText.textContent = status;
+                });
+
+                if (lastPreviewBlobUrl) {
+                    URL.revokeObjectURL(lastPreviewBlobUrl);
+                }
+
+                const blob = new Blob([bytes], { type: 'application/pdf' });
+                lastPreviewBlobUrl = URL.createObjectURL(blob);
+                lastPreviewFilename = getSanitizedOutputName();
+
+                previewModalTitle.textContent = lastPreviewFilename;
+                previewModalStats.textContent = `· ${pageCount} ${pageCount === 1 ? 'page' : 'pages'} · ${formatBytes(bytes.byteLength)}`;
+                previewIframe.src = lastPreviewBlobUrl;
+
+                previewModal.classList.remove('hidden');
+                previewModal.classList.add('flex');
+            } catch (err) {
+                console.error(err);
+                showToast('Could not generate preview. Verify all PDFs are unlocked.', 'error');
+            } finally {
+                previewBtnText.textContent = 'Preview Merged PDF';
+                updateSummaryStats();
+            }
+        });
+
+        modalDownloadBtn.addEventListener('click', () => {
+            if (lastPreviewBlobUrl) {
+                triggerBlobDownload(lastPreviewBlobUrl, lastPreviewFilename);
+                showToast(`Downloaded "${lastPreviewFilename}"`, 'success');
+            }
+        });
+
+        closePreviewBtn.addEventListener('click', () => {
+            previewModal.classList.add('hidden');
+            previewModal.classList.remove('flex');
+        });
+
+        previewModal.addEventListener('click', (e) => {
+            if (e.target === previewModal) {
+                previewModal.classList.add('hidden');
+                previewModal.classList.remove('flex');
+            }
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !previewModal.classList.contains('hidden')) {
+                previewModal.classList.add('hidden');
+                previewModal.classList.remove('flex');
+            }
+        });
+
+        // Action 2: Direct Merge & Download
+        mergeBtn.addEventListener('click', async () => {
+            previewBtn.disabled = true;
+            mergeBtn.disabled = true;
+            mergeBtnText.textContent = 'Merging...';
+
+            try {
+                const { bytes, pageCount } = await compileMergedPdf((status) => {
+                    mergeBtnText.textContent = status;
+                });
+
+                const filename = getSanitizedOutputName();
+                const blob = new Blob([bytes], { type: 'application/pdf' });
+                const url = URL.createObjectURL(blob);
+
+                triggerBlobDownload(url, filename);
+                setTimeout(() => URL.revokeObjectURL(url), 15000);
+
+                showToast(`Merged & downloaded "${filename}" (${pageCount} pages)`, 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('Merge failed. Check if any PDFs are encrypted or corrupted.', 'error');
+            } finally {
+                mergeBtnText.textContent = 'Merge & Download';
+                updateSummaryStats();
+            }
+        });
+    </script>
+</body>
+</html>
