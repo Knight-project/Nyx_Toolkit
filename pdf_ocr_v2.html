@@ -1,0 +1,1251 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OCR Studio Pro — Client-Side Document & Vision Workstation</title>
+    
+    <!-- Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        studio: {
+                            bg: '#09090b',
+                            surface: '#111114',
+                            panel: '#18181c',
+                            border: '#27272a',
+                            accent: '#6366f1',
+                            accentHover: '#4f46e5'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Core OCR & PDF Engines -->
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+
+    <style>
+        * {
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(156, 163, 175, 0.3);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(156, 163, 175, 0.5);
+        }
+        .checkerboard {
+            background-image: 
+                linear-gradient(45deg, rgba(128,128,128,0.07) 25%, transparent 25%), 
+                linear-gradient(-45deg, rgba(128,128,128,0.07) 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, rgba(128,128,128,0.07) 75%), 
+                linear-gradient(-45deg, transparent 75%, rgba(128,128,128,0.07) 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+    </style>
+</head>
+<body class="bg-zinc-50 text-zinc-900 dark:bg-studio-bg dark:text-zinc-100 font-sans antialiased min-h-screen flex flex-col selection:bg-indigo-500/30 selection:text-indigo-300">
+
+    <!-- Full-Screen Drag & Drop Overlay -->
+    <div id="dragOverlay" class="fixed inset-0 z-50 bg-indigo-950/80 backdrop-blur-md border-4 border-dashed border-indigo-400 hidden flex-col items-center justify-center p-6 pointer-events-none transition-opacity">
+        <div class="bg-zinc-900/90 border border-indigo-500/40 rounded-3xl p-8 max-w-md text-center shadow-2xl">
+            <div class="w-16 h-16 rounded-2xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center mx-auto mb-4">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+            </div>
+            <h2 class="text-xl font-bold text-white mb-1">Drop Document or Image</h2>
+            <p class="text-sm text-zinc-400">Supports multi-page PDF, PNG, JPG, and WebP files. Processed 100% locally in your browser.</p>
+        </div>
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Top Navigation Header -->
+    <header class="border-b border-zinc-200 dark:border-studio-border bg-white/80 dark:bg-studio-surface/90 backdrop-blur-md sticky top-0 z-30">
+        <div class="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+            <!-- Brand -->
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-white shadow-lg shadow-indigo-500/20">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="font-bold text-base tracking-tight">OCR Studio</h1>
+                        <span class="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 font-semibold">Pro</span>
+                    </div>
+                    <p class="text-xs text-zinc-500 dark:text-zinc-400 hidden sm:block">Client-Side Vision & Searchable PDF Workstation</p>
+                </div>
+            </div>
+
+            <!-- Active Document Pill (Visible when file loaded) -->
+            <div id="fileBadge" class="hidden md:flex items-center gap-3 px-3.5 py-1.5 rounded-full bg-zinc-100 dark:bg-studio-panel border border-zinc-200 dark:border-studio-border text-xs">
+                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                <span id="fileNameDisplay" class="font-medium truncate max-w-[200px]">document.pdf</span>
+                <span class="text-zinc-400">|</span>
+                <span id="fileMetaDisplay" class="font-mono text-zinc-500 dark:text-zinc-400">0 pages</span>
+            </div>
+
+            <!-- Right Controls -->
+            <div class="flex items-center gap-2">
+                <button id="newFileBtn" class="hidden px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-100 hover:bg-zinc-200 dark:bg-studio-panel dark:hover:bg-zinc-800 border border-zinc-200 dark:border-studio-border transition flex items-center gap-1.5">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                    <span>New File</span>
+                </button>
+
+                <button id="themeToggle" title="Toggle Dark/Light Theme" class="p-2 rounded-lg text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white bg-zinc-100 hover:bg-zinc-200 dark:bg-studio-panel dark:hover:bg-zinc-800 border border-zinc-200 dark:border-studio-border transition">
+                    <!-- Sun Icon (shown in dark mode) -->
+                    <svg id="sunIcon" class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+                    <!-- Moon Icon (shown in light mode) -->
+                    <svg id="moonIcon" class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Application Shell -->
+    <main class="flex-1 max-w-[1600px] w-full mx-auto p-4 sm:p-6 flex flex-col lg:flex-row gap-6">
+
+        <!-- LEFT SIDEBAR: Configuration, Controls & Exports -->
+        <aside class="w-full lg:w-80 xl:w-96 flex-shrink-0 flex flex-col gap-5">
+            
+            <!-- 1. Input Source Card -->
+            <div class="bg-white dark:bg-studio-surface border border-zinc-200 dark:border-studio-border rounded-2xl p-5 shadow-sm">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">1. Source Document</h2>
+                    <span class="text-[11px] font-mono text-zinc-400">PDF / PNG / JPG / WEBP</span>
+                </div>
+
+                <label id="dropZone" class="group relative flex flex-col items-center justify-center border-2 border-dashed border-zinc-300 dark:border-zinc-700 hover:border-indigo-500 dark:hover:border-indigo-500 rounded-xl p-6 text-center cursor-pointer transition-all bg-zinc-50/50 dark:bg-studio-panel/40 hover:bg-indigo-50/30 dark:hover:bg-indigo-950/20">
+                    <input type="file" id="fileInput" accept="application/pdf,image/png,image/jpeg,image/webp" class="sr-only">
+                    <div class="w-11 h-11 rounded-xl bg-zinc-200/70 dark:bg-zinc-800 group-hover:bg-indigo-500/20 group-hover:text-indigo-500 flex items-center justify-center text-zinc-500 dark:text-zinc-400 mb-3 transition-colors">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                    </div>
+                    <p class="text-sm font-medium text-zinc-800 dark:text-zinc-200">Click to browse or drop file</p>
+                    <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-1">100% private — never leaves your device</p>
+                </label>
+
+                <!-- Loaded File Summary -->
+                <div id="loadedFileCard" class="hidden mt-3 p-3 rounded-xl bg-zinc-100 dark:bg-studio-panel border border-zinc-200 dark:border-studio-border flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="p-2 rounded-lg bg-indigo-500/15 text-indigo-500 flex-shrink-0">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <p id="cardFileName" class="text-xs font-semibold truncate">file.pdf</p>
+                            <p id="cardFileInfo" class="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">1.2 MB • 3 Pages</p>
+                        </div>
+                    </div>
+                    <button id="clearFileBtn" title="Remove file" class="p-1.5 rounded-lg text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 2. OCR Engine Settings -->
+            <div class="bg-white dark:bg-studio-surface border border-zinc-200 dark:border-studio-border rounded-2xl p-5 shadow-sm flex flex-col gap-4">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">2. Recognition Parameters</h2>
+
+                <!-- Language Selector -->
+                <div>
+                    <label for="langSelect" class="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">Document Language</label>
+                    <select id="langSelect" class="w-full rounded-xl bg-zinc-50 dark:bg-studio-panel border border-zinc-300 dark:border-studio-border px-3 py-2 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="eng" selected>English (eng)</option>
+                        <option value="spa">Spanish (spa)</option>
+                        <option value="fra">French (fra)</option>
+                        <option value="deu">German (deu)</option>
+                        <option value="por">Portuguese (por)</option>
+                        <option value="ita">Italian (ita)</option>
+                        <option value="chi_sim">Chinese Simplified (chi_sim)</option>
+                        <option value="jpn">Japanese (jpn)</option>
+                        <option value="ara">Arabic (ara)</option>
+                        <option value="hin">Hindi (hin)</option>
+                    </select>
+                </div>
+
+                <!-- DPI / Render Scale -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-xs font-medium text-zinc-700 dark:text-zinc-300">Render Quality / DPI Scale</label>
+                        <span id="scaleBadge" class="text-[11px] font-mono text-indigo-500 font-semibold">2.0x (~144 DPI)</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2" id="scaleGroup">
+                        <button type="button" data-scale="1.5" class="scale-btn py-2 px-2 rounded-xl border border-zinc-200 dark:border-studio-border bg-zinc-50 dark:bg-studio-panel text-xs font-medium hover:border-indigo-500/50 transition">
+                            Fast<span class="block text-[10px] font-mono text-zinc-400">1.5x</span>
+                        </button>
+                        <button type="button" data-scale="2.0" class="scale-btn active py-2 px-2 rounded-xl border-2 border-indigo-500 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 text-xs font-semibold transition">
+                            Balanced<span class="block text-[10px] font-mono opacity-80">2.0x</span>
+                        </button>
+                        <button type="button" data-scale="3.0" class="scale-btn py-2 px-2 rounded-xl border border-zinc-200 dark:border-studio-border bg-zinc-50 dark:bg-studio-panel text-xs font-medium hover:border-indigo-500/50 transition">
+                            Ultra<span class="block text-[10px] font-mono text-zinc-400">3.0x</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Image Preprocessing Toggle -->
+                <div class="pt-1 border-t border-zinc-200 dark:border-studio-border flex items-center justify-between gap-3">
+                    <div>
+                        <p class="text-xs font-medium text-zinc-800 dark:text-zinc-200">Enhance Scan Contrast</p>
+                        <p class="text-[11px] text-zinc-500 dark:text-zinc-400">Grayscale & adaptive contrast boost</p>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="preprocessToggle" class="sr-only peer" checked>
+                        <div class="w-9 h-5 bg-zinc-300 dark:bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+                    </label>
+                </div>
+
+                <!-- Primary Action Buttons -->
+                <div class="pt-2 flex gap-2">
+                    <button id="startOcrBtn" disabled class="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-zinc-300 dark:disabled:bg-zinc-800 disabled:text-zinc-500 text-white font-semibold text-xs tracking-wide shadow-lg shadow-indigo-600/20 disabled:shadow-none transition flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        <span id="startBtnText">Run OCR Extraction</span>
+                    </button>
+                    <button id="cancelOcrBtn" class="hidden py-2.5 px-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs transition flex items-center justify-center gap-1.5" title="Abort OCR Process">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                        <span>Cancel</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 3. Telemetry & Progress -->
+            <div id="telemetryCard" class="bg-white dark:bg-studio-surface border border-zinc-200 dark:border-studio-border rounded-2xl p-5 shadow-sm">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Engine Telemetry</span>
+                    <span id="timerDisplay" class="text-xs font-mono text-zinc-500 dark:text-zinc-400">00:00</span>
+                </div>
+
+                <div class="flex items-center justify-between text-xs mb-1.5">
+                    <span id="statusText" class="font-mono font-medium text-zinc-700 dark:text-zinc-300 truncate">IDLE — Awaiting document</span>
+                    <span id="progressPercent" class="font-mono font-semibold text-indigo-500">0%</span>
+                </div>
+
+                <div class="w-full h-2 bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
+                    <div id="progressBar" class="h-full bg-gradient-to-r from-indigo-500 to-violet-500 w-0 transition-all duration-200 rounded-full"></div>
+                </div>
+
+                <div class="mt-3 pt-3 border-t border-zinc-200 dark:border-studio-border grid grid-cols-3 gap-2 text-center">
+                    <div class="bg-zinc-50 dark:bg-studio-panel rounded-lg p-2">
+                        <span class="block text-[10px] text-zinc-400 uppercase">Words</span>
+                        <span id="statWords" class="font-mono text-xs font-bold">0</span>
+                    </div>
+                    <div class="bg-zinc-50 dark:bg-studio-panel rounded-lg p-2">
+                        <span class="block text-[10px] text-zinc-400 uppercase">Confidence</span>
+                        <span id="statConf" class="font-mono text-xs font-bold">—</span>
+                    </div>
+                    <div class="bg-zinc-50 dark:bg-studio-panel rounded-lg p-2">
+                        <span class="block text-[10px] text-zinc-400 uppercase">ETA</span>
+                        <span id="statEta" class="font-mono text-xs font-bold">—</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4. Export Suite -->
+            <div class="bg-white dark:bg-studio-surface border border-zinc-200 dark:border-studio-border rounded-2xl p-5 shadow-sm flex flex-col gap-2.5">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1">3. Export Results</h2>
+
+                <button id="exportPdfBtn" disabled class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-zinc-200 dark:disabled:bg-zinc-800/80 disabled:text-zinc-400 dark:disabled:text-zinc-600 text-white font-semibold text-xs transition flex items-center justify-between cursor-pointer disabled:cursor-not-allowed shadow-sm">
+                    <span class="flex items-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                        Download Searchable PDF
+                    </span>
+                    <span class="text-[10px] font-mono opacity-80 bg-black/20 px-1.5 py-0.5 rounded">.PDF</span>
+                </button>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="exportTxtBtn" disabled class="py-2 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-studio-panel dark:hover:bg-zinc-800 disabled:opacity-40 border border-zinc-200 dark:border-studio-border text-xs font-medium transition flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                        <span>Plain Text (.TXT)</span>
+                    </button>
+
+                    <button id="exportJsonBtn" disabled class="py-2 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-studio-panel dark:hover:bg-zinc-800 disabled:opacity-40 border border-zinc-200 dark:border-studio-border text-xs font-medium transition flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/></svg>
+                        <span>OCR Data (.JSON)</span>
+                    </button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- RIGHT WORKSPACE: Split Live Canvas & Text Inspector -->
+        <section class="flex-1 flex flex-col gap-4 min-w-0">
+            
+            <!-- Workspace Toolbar -->
+            <div class="bg-white dark:bg-studio-surface border border-zinc-200 dark:border-studio-border rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+                <!-- Page Navigation Stepper -->
+                <div class="flex items-center gap-2">
+                    <button id="prevPageBtn" disabled class="p-1.5 rounded-lg bg-zinc-100 dark:bg-studio-panel hover:bg-zinc-200 dark:hover:bg-zinc-800 disabled:opacity-40 border border-zinc-200 dark:border-studio-border transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+                    </button>
+                    <span class="text-xs font-mono px-2">
+                        Page <strong id="currentPageNum">0</strong> of <strong id="totalPagesNum">0</strong>
+                    </span>
+                    <button id="nextPageBtn" disabled class="p-1.5 rounded-lg bg-zinc-100 dark:bg-studio-panel hover:bg-zinc-200 dark:hover:bg-zinc-800 disabled:opacity-40 border border-zinc-200 dark:border-studio-border transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                    </button>
+                </div>
+
+                <!-- Bounding Box Overlay Toggle & Legend -->
+                <div class="flex items-center gap-3">
+                    <div class="hidden sm:flex items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>High (&gt;85%)</span>
+                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-500"></span>Med</span>
+                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>Low (&lt;65%)</span>
+                    </div>
+
+                    <label class="flex items-center gap-2 text-xs font-medium cursor-pointer bg-zinc-100 dark:bg-studio-panel px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-studio-border">
+                        <input type="checkbox" id="overlayToggle" checked class="rounded text-indigo-600 focus:ring-indigo-500">
+                        <span>Bounding Boxes</span>
+                    </label>
+                </div>
+
+                <!-- Mobile/Tablet View Switcher -->
+                <div class="flex xl:hidden rounded-lg bg-zinc-100 dark:bg-studio-panel p-0.5 border border-zinc-200 dark:border-studio-border">
+                    <button id="tabVisualBtn" class="px-2.5 py-1 rounded-md text-xs font-semibold bg-white dark:bg-zinc-800 shadow-sm">Canvas</button>
+                    <button id="tabTextBtn" class="px-2.5 py-1 rounded-md text-xs font-medium text-zinc-500">Text</button>
+                </div>
+            </div>
+
+            <!-- Split View Container -->
+            <div class="flex-1 grid grid-cols-1 xl:grid-cols-2 gap-4 min-h-[540px]">
+                
+                <!-- LEFT PANE: Live Document & Bounding Box Canvas -->
+                <div id="visualPane" class="bg-white dark:bg-studio-surface border border-zinc-200 dark:border-studio-border rounded-2xl flex flex-col overflow-hidden shadow-sm">
+                    <div class="px-4 py-2.5 border-b border-zinc-200 dark:border-studio-border flex items-center justify-between bg-zinc-50/70 dark:bg-studio-panel/50">
+                        <span class="text-xs font-semibold text-zinc-600 dark:text-zinc-300 flex items-center gap-2">
+                            <svg class="w-3.5 h-3.5 text-indigo-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                            Visual Inspection & Word Boxes
+                        </span>
+                        <span id="pageConfBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400">No Page</span>
+                    </div>
+
+                    <div id="canvasViewport" class="flex-1 checkerboard relative overflow-auto flex items-center justify-center p-4 min-h-[420px]">
+                        <!-- Empty State Placeholder -->
+                        <div id="emptyCanvasState" class="text-center max-w-xs p-6">
+                            <div class="w-14 h-14 rounded-2xl bg-zinc-200/60 dark:bg-zinc-800/80 text-zinc-400 flex items-center justify-center mx-auto mb-3">
+                                <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                            </div>
+                            <p class="text-sm font-medium text-zinc-600 dark:text-zinc-300">No Document Loaded</p>
+                            <p class="text-xs text-zinc-400 mt-1">Upload a PDF or image file on the left to inspect pages and bounding boxes in real time.</p>
+                        </div>
+
+                        <!-- Preview Canvas -->
+                        <canvas id="previewCanvas" class="hidden max-w-full h-auto rounded-lg shadow-xl border border-zinc-300 dark:border-zinc-700"></canvas>
+                    </div>
+                </div>
+
+                <!-- RIGHT PANE: Extracted Text Inspector & Editor -->
+                <div id="textPane" class="hidden xl:flex bg-white dark:bg-studio-surface border border-zinc-200 dark:border-studio-border rounded-2xl flex-col overflow-hidden shadow-sm">
+                    <div class="px-4 py-2.5 border-b border-zinc-200 dark:border-studio-border flex flex-wrap items-center justify-between gap-2 bg-zinc-50/70 dark:bg-studio-panel/50">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-semibold text-zinc-600 dark:text-zinc-300">Extracted Text</span>
+                            <select id="textScopeSelect" class="text-[11px] rounded-md bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 px-2 py-0.5 font-medium focus:outline-none">
+                                <option value="page">Current Page</option>
+                                <option value="all">All Pages</option>
+                            </select>
+                        </div>
+
+                        <div class="flex items-center gap-1.5">
+                            <!-- Search filter -->
+                            <div class="relative">
+                                <input type="text" id="textSearchInput" placeholder="Find word..." class="w-28 sm:w-36 text-xs rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 pl-7 pr-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+                                <svg class="w-3.5 h-3.5 text-zinc-400 absolute left-2 top-1.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+                            </div>
+
+                            <button id="copyTextBtn" title="Copy Text to Clipboard" class="px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-xs font-medium transition flex items-center gap-1">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                                <span>Copy</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Search match banner -->
+                    <div id="searchMatchBanner" class="hidden px-4 py-1.5 bg-indigo-500/10 border-b border-indigo-500/20 text-[11px] font-mono text-indigo-600 dark:text-indigo-300 flex items-center justify-between">
+                        <span id="searchMatchCount">0 matches found</span>
+                        <button id="clearSearchBtn" class="underline hover:no-underline">Clear</button>
+                    </div>
+
+                    <!-- Editable Textarea -->
+                    <textarea id="extractedTextArea" placeholder="Recognized text will appear here as pages are scanned. You can freely edit the text before copying or exporting..." class="flex-1 w-full p-4 bg-transparent resize-none font-mono text-xs sm:text-sm leading-relaxed text-zinc-800 dark:text-zinc-200 focus:outline-none min-h-[380px]"></textarea>
+
+                    <!-- Footer Stats -->
+                    <div class="px-4 py-2 border-t border-zinc-200 dark:border-studio-border bg-zinc-50/70 dark:bg-studio-panel/50 flex items-center justify-between text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
+                        <span id="editorCharCount">0 chars • 0 words</span>
+                        <span>Editable Output</span>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Page Thumbnail Filmstrip -->
+            <div id="thumbnailStrip" class="hidden bg-white dark:bg-studio-surface border border-zinc-200 dark:border-studio-border rounded-2xl p-3 flex items-center gap-3 overflow-x-auto shadow-sm">
+                <!-- Thumbnails injected dynamically -->
+            </div>
+        </section>
+    </main>
+
+    <script>
+        // Configure PDF.js Worker
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        // Application State
+        const state = {
+            file: null,
+            fileType: null, // 'pdf' | 'image'
+            pdfDoc: null,
+            imageElement: null,
+            numPages: 0,
+            currentPage: 1,
+            scale: 2.0,
+            isProcessing: false,
+            abortRequested: false,
+            activeWorker: null,
+            pagesData: [], // Array of { pageNum, width, height, baseDataUrl, words, text, confidence }
+            searchablePdfUrl: null,
+            timerInterval: null,
+            startTime: null
+        };
+
+        // DOM Elements
+        const el = {
+            dragOverlay: document.getElementById('dragOverlay'),
+            toastContainer: document.getElementById('toastContainer'),
+            themeToggle: document.getElementById('themeToggle'),
+            fileInput: document.getElementById('fileInput'),
+            dropZone: document.getElementById('dropZone'),
+            fileBadge: document.getElementById('fileBadge'),
+            fileNameDisplay: document.getElementById('fileNameDisplay'),
+            fileMetaDisplay: document.getElementById('fileMetaDisplay'),
+            loadedFileCard: document.getElementById('loadedFileCard'),
+            cardFileName: document.getElementById('cardFileName'),
+            cardFileInfo: document.getElementById('cardFileInfo'),
+            clearFileBtn: document.getElementById('clearFileBtn'),
+            newFileBtn: document.getElementById('newFileBtn'),
+            langSelect: document.getElementById('langSelect'),
+            scaleGroup: document.getElementById('scaleGroup'),
+            scaleBadge: document.getElementById('scaleBadge'),
+            preprocessToggle: document.getElementById('preprocessToggle'),
+            startOcrBtn: document.getElementById('startOcrBtn'),
+            startBtnText: document.getElementById('startBtnText'),
+            cancelOcrBtn: document.getElementById('cancelOcrBtn'),
+            statusText: document.getElementById('statusText'),
+            progressPercent: document.getElementById('progressPercent'),
+            progressBar: document.getElementById('progressBar'),
+            timerDisplay: document.getElementById('timerDisplay'),
+            statWords: document.getElementById('statWords'),
+            statConf: document.getElementById('statConf'),
+            statEta: document.getElementById('statEta'),
+            exportPdfBtn: document.getElementById('exportPdfBtn'),
+            exportTxtBtn: document.getElementById('exportTxtBtn'),
+            exportJsonBtn: document.getElementById('exportJsonBtn'),
+            prevPageBtn: document.getElementById('prevPageBtn'),
+            nextPageBtn: document.getElementById('nextPageBtn'),
+            currentPageNum: document.getElementById('currentPageNum'),
+            totalPagesNum: document.getElementById('totalPagesNum'),
+            overlayToggle: document.getElementById('overlayToggle'),
+            pageConfBadge: document.getElementById('pageConfBadge'),
+            emptyCanvasState: document.getElementById('emptyCanvasState'),
+            previewCanvas: document.getElementById('previewCanvas'),
+            textScopeSelect: document.getElementById('textScopeSelect'),
+            textSearchInput: document.getElementById('textSearchInput'),
+            searchMatchBanner: document.getElementById('searchMatchBanner'),
+            searchMatchCount: document.getElementById('searchMatchCount'),
+            clearSearchBtn: document.getElementById('clearSearchBtn'),
+            copyTextBtn: document.getElementById('copyTextBtn'),
+            extractedTextArea: document.getElementById('extractedTextArea'),
+            editorCharCount: document.getElementById('editorCharCount'),
+            thumbnailStrip: document.getElementById('thumbnailStrip'),
+            tabVisualBtn: document.getElementById('tabVisualBtn'),
+            tabTextBtn: document.getElementById('tabTextBtn'),
+            visualPane: document.getElementById('visualPane'),
+            textPane: document.getElementById('textPane')
+        };
+
+        // --- Utility: Non-Blocking Toast Messages ---
+        function showToast(message, type = 'info') {
+            const colors = {
+                info: 'bg-zinc-900 text-white border-zinc-700 dark:bg-zinc-800',
+                success: 'bg-emerald-950 text-emerald-200 border-emerald-700',
+                error: 'bg-rose-950 text-rose-200 border-rose-700'
+            };
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl border text-xs font-medium shadow-xl transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+            toast.textContent = message;
+            el.toastContainer.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // --- Theme Toggle ---
+        el.themeToggle.addEventListener('click', () => {
+            document.documentElement.classList.toggle('dark');
+        });
+
+        // --- Mobile View Switcher ---
+        el.tabVisualBtn.addEventListener('click', () => {
+            el.visualPane.classList.remove('hidden');
+            el.visualPane.classList.add('flex');
+            el.textPane.classList.add('hidden');
+            el.textPane.classList.remove('flex');
+            el.tabVisualBtn.classList.add('bg-white', 'dark:bg-zinc-800', 'shadow-sm', 'font-semibold');
+            el.tabTextBtn.classList.remove('bg-white', 'dark:bg-zinc-800', 'shadow-sm', 'font-semibold');
+        });
+
+        el.tabTextBtn.addEventListener('click', () => {
+            el.textPane.classList.remove('hidden');
+            el.textPane.classList.add('flex');
+            el.visualPane.classList.add('hidden');
+            el.visualPane.classList.remove('flex');
+            el.tabTextBtn.classList.add('bg-white', 'dark:bg-zinc-800', 'shadow-sm', 'font-semibold');
+            el.tabVisualBtn.classList.remove('bg-white', 'dark:bg-zinc-800', 'shadow-sm', 'font-semibold');
+        });
+
+        // --- Scale Selector ---
+        el.scaleGroup.querySelectorAll('.scale-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (state.isProcessing) return;
+                el.scaleGroup.querySelectorAll('.scale-btn').forEach(b => {
+                    b.classList.remove('active', 'border-2', 'border-indigo-500', 'bg-indigo-500/10', 'text-indigo-600', 'dark:text-indigo-300', 'font-semibold');
+                    b.classList.add('border', 'border-zinc-200', 'dark:border-studio-border', 'bg-zinc-50', 'dark:bg-studio-panel', 'font-medium');
+                });
+                btn.classList.remove('border', 'border-zinc-200', 'dark:border-studio-border', 'bg-zinc-50', 'dark:bg-studio-panel', 'font-medium');
+                btn.classList.add('active', 'border-2', 'border-indigo-500', 'bg-indigo-500/10', 'text-indigo-600', 'dark:text-indigo-300', 'font-semibold');
+                state.scale = parseFloat(btn.dataset.scale);
+                const dpiMap = { '1.5': '~108 DPI', '2': '~144 DPI', '3': '~216 DPI' };
+                el.scaleBadge.textContent = `${state.scale.toFixed(1)}x (${dpiMap[state.scale] || ''})`;
+                if (state.file && state.pagesData.length === 0) {
+                    renderInitialPreview(state.currentPage);
+                }
+            });
+        });
+
+        // --- Drag and Drop Handling ---
+        let dragCounter = 0;
+        window.addEventListener('dragenter', (e) => {
+            e.preventDefault();
+            dragCounter++;
+            el.dragOverlay.classList.remove('hidden');
+            el.dragOverlay.classList.add('flex');
+        });
+
+        window.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            dragCounter--;
+            if (dragCounter <= 0) {
+                dragCounter = 0;
+                el.dragOverlay.classList.add('hidden');
+                el.dragOverlay.classList.remove('flex');
+            }
+        });
+
+        window.addEventListener('dragover', (e) => e.preventDefault());
+
+        window.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dragCounter = 0;
+            el.dragOverlay.classList.add('hidden');
+            el.dragOverlay.classList.remove('flex');
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                handleFileSelection(e.dataTransfer.files[0]);
+            }
+        });
+
+        el.fileInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files[0]) {
+                handleFileSelection(e.target.files[0]);
+            }
+        });
+
+        el.clearFileBtn.addEventListener('click', resetWorkspace);
+        el.newFileBtn.addEventListener('click', () => {
+            resetWorkspace();
+            el.fileInput.click();
+        });
+
+        function formatBytes(bytes) {
+            if (bytes === 0) return '0 B';
+            const k = 1024;
+            const sizes = ['B', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        function resetWorkspace() {
+            if (state.isProcessing) {
+                showToast('Cancel active OCR run before clearing file.', 'error');
+                return;
+            }
+            if (state.searchablePdfUrl) {
+                URL.revokeObjectURL(state.searchablePdfUrl);
+            }
+            state.file = null;
+            state.fileType = null;
+            state.pdfDoc = null;
+            state.imageElement = null;
+            state.numPages = 0;
+            state.currentPage = 1;
+            state.pagesData = [];
+            state.searchablePdfUrl = null;
+
+            el.fileInput.value = '';
+            el.loadedFileCard.classList.add('hidden');
+            el.fileBadge.classList.add('hidden');
+            el.newFileBtn.classList.add('hidden');
+            el.startOcrBtn.disabled = true;
+            el.exportPdfBtn.disabled = true;
+            el.exportTxtBtn.disabled = true;
+            el.exportJsonBtn.disabled = true;
+            el.prevPageBtn.disabled = true;
+            el.nextPageBtn.disabled = true;
+            el.currentPageNum.textContent = '0';
+            el.totalPagesNum.textContent = '0';
+            el.pageConfBadge.textContent = 'No Page';
+            el.emptyCanvasState.classList.remove('hidden');
+            el.previewCanvas.classList.add('hidden');
+            el.thumbnailStrip.classList.add('hidden');
+            el.thumbnailStrip.innerHTML = '';
+            el.extractedTextArea.value = '';
+            updateEditorStats();
+
+            el.statusText.textContent = 'IDLE — Awaiting document';
+            el.progressPercent.textContent = '0%';
+            el.progressBar.style.width = '0%';
+            el.timerDisplay.textContent = '00:00';
+            el.statWords.textContent = '0';
+            el.statConf.textContent = '—';
+            el.statEta.textContent = '—';
+        }
+
+        async function handleFileSelection(file) {
+            if (state.isProcessing) {
+                showToast('Please cancel the current scan before loading a new file.', 'error');
+                return;
+            }
+
+            const validPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+            const validImg = file.type.startsWith('image/');
+
+            if (!validPdf && !validImg) {
+                showToast('Unsupported format. Please upload a PDF, PNG, JPG, or WebP.', 'error');
+                return;
+            }
+
+            resetWorkspace();
+            state.file = file;
+            state.fileType = validPdf ? 'pdf' : 'image';
+
+            try {
+                el.statusText.textContent = 'Loading document...';
+                if (validPdf) {
+                    const buffer = await file.arrayBuffer();
+                    state.pdfDoc = await pdfjsLib.getDocument({ data: buffer }).promise;
+                    state.numPages = state.pdfDoc.numPages;
+                } else {
+                    const imgUrl = URL.createObjectURL(file);
+                    const img = new Image();
+                    await new Promise((resolve, reject) => {
+                        img.onload = resolve;
+                        img.onerror = reject;
+                        img.src = imgUrl;
+                    });
+                    state.imageElement = img;
+                    state.numPages = 1;
+                }
+
+                // Update UI Metadata
+                const metaStr = `${formatBytes(file.size)} • ${state.numPages} ${state.numPages === 1 ? 'Page' : 'Pages'}`;
+                el.cardFileName.textContent = file.name;
+                el.cardFileInfo.textContent = metaStr;
+                el.loadedFileCard.classList.remove('hidden');
+
+                el.fileNameDisplay.textContent = file.name;
+                el.fileMetaDisplay.textContent = `${state.numPages} ${state.numPages === 1 ? 'page' : 'pages'}`;
+                el.fileBadge.classList.remove('hidden');
+                el.newFileBtn.classList.remove('hidden');
+
+                el.currentPageNum.textContent = '1';
+                el.totalPagesNum.textContent = String(state.numPages);
+                el.startOcrBtn.disabled = false;
+                updateNavButtons();
+
+                el.statusText.textContent = 'READY — Click Run OCR Extraction';
+                await renderInitialPreview(1);
+                showToast(`Loaded "${file.name}" (${state.numPages} ${state.numPages === 1 ? 'page' : 'pages'})`, 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('Failed to read file. It may be corrupted or password-protected.', 'error');
+                resetWorkspace();
+            }
+        }
+
+        // --- Render Raw Page to Offscreen Canvas ---
+        async function renderPageToCanvas(pageNum, scale) {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+
+            if (state.fileType === 'pdf') {
+                const page = await state.pdfDoc.getPage(pageNum);
+                const viewport = page.getViewport({ scale });
+                canvas.width = Math.floor(viewport.width);
+                canvas.height = Math.floor(viewport.height);
+                await page.render({ canvasContext: ctx, viewport }).promise;
+            } else {
+                const img = state.imageElement;
+                // Scale image nicely while preventing extreme memory bloat
+                const effectiveScale = scale === 1.5 ? 1.0 : scale === 2.0 ? 1.25 : 1.75;
+                canvas.width = Math.floor(img.naturalWidth * effectiveScale);
+                canvas.height = Math.floor(img.naturalHeight * effectiveScale);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            }
+            return canvas;
+        }
+
+        // --- Image Preprocessing (Grayscale & Contrast Stretching for Higher OCR Accuracy) ---
+        function createPreprocessedCanvas(sourceCanvas) {
+            const procCanvas = document.createElement('canvas');
+            procCanvas.width = sourceCanvas.width;
+            procCanvas.height = sourceCanvas.height;
+            const ctx = procCanvas.getContext('2d');
+            ctx.drawImage(sourceCanvas, 0, 0);
+
+            const imgData = ctx.getImageData(0, 0, procCanvas.width, procCanvas.height);
+            const data = imgData.data;
+
+            // Contrast factor (1.35 boosts faint text against off-white backgrounds)
+            const contrast = 1.35;
+            const intercept = 128 * (1 - contrast);
+
+            for (let i = 0; i < data.length; i += 4) {
+                // ITU-R BT.709 Luma grayscale
+                const gray = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+                const adjusted = Math.min(255, Math.max(0, gray * contrast + intercept));
+                data[i] = adjusted;
+                data[i + 1] = adjusted;
+                data[i + 2] = adjusted;
+            }
+
+            ctx.putImageData(imgData, 0, 0);
+            return procCanvas;
+        }
+
+        // --- Initial Preview Before OCR Runs ---
+        async function renderInitialPreview(pageNum) {
+            if (!state.file) return;
+            const rawCanvas = await renderPageToCanvas(pageNum, Math.min(state.scale, 1.5));
+            el.emptyCanvasState.classList.add('hidden');
+            el.previewCanvas.classList.remove('hidden');
+            el.previewCanvas.width = rawCanvas.width;
+            el.previewCanvas.height = rawCanvas.height;
+            const ctx = el.previewCanvas.getContext('2d');
+            ctx.drawImage(rawCanvas, 0, 0);
+            el.pageConfBadge.textContent = 'Unscanned Preview';
+        }
+
+        // --- Display Scanned Page + Bounding Boxes on Preview Canvas ---
+        function displayScannedPage(pageNum) {
+            state.currentPage = pageNum;
+            el.currentPageNum.textContent = String(pageNum);
+            updateNavButtons();
+            highlightActiveThumbnail();
+
+            const pageRecord = state.pagesData.find(p => p.pageNum === pageNum);
+            if (!pageRecord) {
+                renderInitialPreview(pageNum);
+                updateTextInspector();
+                return;
+            }
+
+            const img = new Image();
+            img.onload = () => {
+                el.emptyCanvasState.classList.add('hidden');
+                el.previewCanvas.classList.remove('hidden');
+                el.previewCanvas.width = pageRecord.width;
+                el.previewCanvas.height = pageRecord.height;
+
+                const ctx = el.previewCanvas.getContext('2d');
+                ctx.drawImage(img, 0, 0);
+
+                // Draw color-coded bounding boxes if enabled
+                if (el.overlayToggle.checked && pageRecord.words && pageRecord.words.length > 0) {
+                    ctx.lineWidth = Math.max(1.5, pageRecord.width / 800);
+                    pageRecord.words.forEach(w => {
+                        const { x0, y0, x1, y1 } = w.bbox;
+                        const conf = w.confidence;
+                        if (conf >= 85) {
+                            ctx.strokeStyle = 'rgba(16, 185, 129, 0.85)'; // Emerald
+                            ctx.fillStyle = 'rgba(16, 185, 129, 0.12)';
+                        } else if (conf >= 65) {
+                            ctx.strokeStyle = 'rgba(245, 158, 11, 0.85)'; // Amber
+                            ctx.fillStyle = 'rgba(245, 158, 11, 0.15)';
+                        } else {
+                            ctx.strokeStyle = 'rgba(244, 63, 94, 0.9)'; // Rose
+                            ctx.fillStyle = 'rgba(244, 63, 94, 0.18)';
+                        }
+                        ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+                        ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+                    });
+                }
+
+                el.pageConfBadge.textContent = `Conf: ${pageRecord.confidence.toFixed(1)}% • ${pageRecord.words.length} words`;
+            };
+            img.src = pageRecord.baseDataUrl;
+            updateTextInspector();
+        }
+
+        el.overlayToggle.addEventListener('change', () => {
+            if (state.pagesData.length > 0) {
+                displayScannedPage(state.currentPage);
+            }
+        });
+
+        // --- Page Navigation ---
+        function updateNavButtons() {
+            el.prevPageBtn.disabled = state.currentPage <= 1;
+            el.nextPageBtn.disabled = state.currentPage >= state.numPages;
+        }
+
+        el.prevPageBtn.addEventListener('click', () => {
+            if (state.currentPage > 1) displayScannedPage(state.currentPage - 1);
+        });
+
+        el.nextPageBtn.addEventListener('click', () => {
+            if (state.currentPage < state.numPages) displayScannedPage(state.currentPage + 1);
+        });
+
+        // --- Thumbnail Filmstrip ---
+        function addThumbnail(pageRecord) {
+            el.thumbnailStrip.classList.remove('hidden');
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.dataset.page = pageRecord.pageNum;
+            btn.className = 'thumb-item flex-shrink-0 group relative rounded-xl overflow-hidden border-2 border-transparent hover:border-indigo-400 transition bg-zinc-100 dark:bg-zinc-900 p-1';
+            btn.innerHTML = `
+                <img src="${pageRecord.baseDataUrl}" class="h-16 w-auto rounded-lg object-contain mx-auto" alt="Page ${pageRecord.pageNum}">
+                <span class="block text-[10px] font-mono text-center mt-1 text-zinc-600 dark:text-zinc-300">P.${pageRecord.pageNum} (${Math.round(pageRecord.confidence)}%)</span>
+            `;
+            btn.addEventListener('click', () => displayScannedPage(pageRecord.pageNum));
+            el.thumbnailStrip.appendChild(btn);
+            highlightActiveThumbnail();
+        }
+
+        function highlightActiveThumbnail() {
+            el.thumbnailStrip.querySelectorAll('.thumb-item').forEach(btn => {
+                if (parseInt(btn.dataset.page, 10) === state.currentPage) {
+                    btn.classList.add('border-indigo-500', 'bg-indigo-500/10');
+                    btn.classList.remove('border-transparent');
+                } else {
+                    btn.classList.remove('border-indigo-500', 'bg-indigo-500/10');
+                    btn.classList.add('border-transparent');
+                }
+            });
+        }
+
+        // --- Safe WinAnsi Sanitization for PDF-Lib StandardFonts ---
+        // StandardFonts.Helvetica only supports WinAnsi encoding; unsupported glyphs (like CJK, Arabic, or exotic symbols)
+        // would throw an encoding error in pdf-lib unless sanitized or caught per word.
+        function sanitizeForWinAnsi(str) {
+            return str
+                .normalize('NFKD')
+                .replace(/[\u0300-\u036f]/g, '') // Strip combining diacritics safely
+                .replace(/[^\x20-\x7E\xA0-\xFF]/g, '?'); // Replace non-Latin1 characters with '?' placeholder so bounding box still selects!
+        }
+
+        // --- Timer & Telemetry Helpers ---
+        function startTimer() {
+            state.startTime = Date.now();
+            el.timerDisplay.textContent = '00:00';
+            state.timerInterval = setInterval(() => {
+                const elapsedSec = Math.floor((Date.now() - state.startTime) / 1000);
+                const mins = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
+                const secs = String(elapsedSec % 60).padStart(2, '0');
+                el.timerDisplay.textContent = `${mins}:${secs}`;
+            }, 500);
+        }
+
+        function stopTimer() {
+            if (state.timerInterval) {
+                clearInterval(state.timerInterval);
+                state.timerInterval = null;
+            }
+        }
+
+        function updateGlobalStats() {
+            const totalWords = state.pagesData.reduce((acc, p) => acc + p.words.length, 0);
+            const avgConf = state.pagesData.length > 0
+                ? state.pagesData.reduce((acc, p) => acc + p.confidence, 0) / state.pagesData.length
+                : 0;
+            el.statWords.textContent = totalWords.toLocaleString();
+            el.statConf.textContent = state.pagesData.length > 0 ? `${avgConf.toFixed(1)}%` : '—';
+        }
+
+        // --- Core OCR Pipeline ---
+        el.startOcrBtn.addEventListener('click', runOcrPipeline);
+        el.cancelOcrBtn.addEventListener('click', async () => {
+            if (!state.isProcessing) return;
+            state.abortRequested = true;
+            el.statusText.textContent = 'ABORTING — Terminating worker...';
+            el.cancelOcrBtn.disabled = true;
+            if (state.activeWorker) {
+                try {
+                    await state.activeWorker.terminate();
+                } catch (_) {}
+            }
+        });
+
+        async function runOcrPipeline() {
+            if (!state.file || state.isProcessing) return;
+
+            state.isProcessing = true;
+            state.abortRequested = false;
+            state.pagesData = [];
+            if (state.searchablePdfUrl) {
+                URL.revokeObjectURL(state.searchablePdfUrl);
+                state.searchablePdfUrl = null;
+            }
+
+            el.thumbnailStrip.innerHTML = '';
+            el.thumbnailStrip.classList.add('hidden');
+            el.startOcrBtn.disabled = true;
+            el.cancelOcrBtn.classList.remove('hidden');
+            el.cancelOcrBtn.disabled = false;
+            el.exportPdfBtn.disabled = true;
+            el.exportTxtBtn.disabled = true;
+            el.exportJsonBtn.disabled = true;
+
+            startTimer();
+
+            const selectedLang = el.langSelect.value;
+            const usePreprocess = el.preprocessToggle.checked;
+
+            try {
+                el.statusText.textContent = `Initializing Tesseract (${selectedLang})...`;
+                el.progressPercent.textContent = '5%';
+                el.progressBar.style.width = '5%';
+
+                const worker = await Tesseract.createWorker(selectedLang, 1, {
+                    logger: m => {
+                        if (m.status === 'recognizing text' && !state.abortRequested) {
+                            const pageBase = ((state.currentPage - 1) / state.numPages) * 100;
+                            const pageSlice = (m.progress / state.numPages) * 100;
+                            const totalPct = Math.min(99, Math.round(pageBase + pageSlice));
+                            el.progressPercent.textContent = `${totalPct}%`;
+                            el.progressBar.style.width = `${totalPct}%`;
+                        }
+                    }
+                });
+                state.activeWorker = worker;
+
+                const outDoc = await PDFLib.PDFDocument.create();
+                const helveticaFont = await outDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+
+                for (let i = 1; i <= state.numPages; i++) {
+                    if (state.abortRequested) break;
+
+                    state.currentPage = i;
+                    el.currentPageNum.textContent = String(i);
+                    el.statusText.textContent = `Scanning page ${i} of ${state.numPages}...`;
+
+                    // Estimate remaining time after first page
+                    if (i > 1) {
+                        const elapsed = (Date.now() - state.startTime) / 1000;
+                        const avgPerPage = elapsed / (i - 1);
+                        const remSec = Math.round(avgPerPage * (state.numPages - i + 1));
+                        el.statEta.textContent = `${remSec}s`;
+                    }
+
+                    // 1. Render original visual canvas
+                    const visualCanvas = await renderPageToCanvas(i, state.scale);
+                    const baseDataUrl = visualCanvas.toDataURL('image/jpeg', 0.85);
+
+                    // 2. Optionally preprocess copy for OCR engine
+                    const ocrInputCanvas = usePreprocess ? createPreprocessedCanvas(visualCanvas) : visualCanvas;
+
+                    // 3. Recognize text & bounding boxes
+                    const { data } = await worker.recognize(ocrInputCanvas);
+                    if (state.abortRequested) break;
+
+                    const words = (data.words || []).map(w => ({
+                        text: w.text,
+                        confidence: w.confidence,
+                        bbox: w.bbox
+                    }));
+
+                    const pageRecord = {
+                        pageNum: i,
+                        width: visualCanvas.width,
+                        height: visualCanvas.height,
+                        baseDataUrl,
+                        words,
+                        text: data.text || '',
+                        confidence: data.confidence || 0
+                    };
+
+                    state.pagesData.push(pageRecord);
+                    updateGlobalStats();
+                    addThumbnail(pageRecord);
+                    displayScannedPage(i);
+
+                    // 4. Build Searchable PDF Page
+                    const pdfPage = outDoc.addPage([visualCanvas.width, visualCanvas.height]);
+                    const embeddedJpg = await outDoc.embedJpg(baseDataUrl);
+                    pdfPage.drawImage(embeddedJpg, {
+                        x: 0,
+                        y: 0,
+                        width: visualCanvas.width,
+                        height: visualCanvas.height
+                    });
+
+                    // Embed invisible selectable text layer aligned to exact word bounding boxes
+                    words.forEach(word => {
+                        const rawText = (word.text || '').trim();
+                        if (!rawText) return;
+
+                        const { x0, y0, x1, y1 } = word.bbox;
+                        const boxWidth = Math.max(1, x1 - x0);
+                        const boxHeight = Math.max(1, y1 - y0);
+                        const safeText = sanitizeForWinAnsi(rawText);
+
+                        try {
+                            // Calculate font size matching box height, then scale horizontally to fit boxWidth
+                            const fontSize = Math.max(4, boxHeight * 0.85);
+                            const measuredWidth = helveticaFont.widthOfTextAtSize(safeText, fontSize);
+                            const scaleX = measuredWidth > 0 ? boxWidth / measuredWidth : 1;
+
+                            // Apply horizontal scaling via PDF transformation matrix or adjusted size
+                            const adjustedFontSize = Math.max(2, fontSize * Math.min(2.5, Math.max(0.35, scaleX)));
+
+                            pdfPage.drawText(safeText, {
+                                x: x0,
+                                y: visualCanvas.height - y1 + (boxHeight * 0.12),
+                                size: adjustedFontSize,
+                                font: helveticaFont,
+                                opacity: 0.001
+                            });
+                        } catch (wordErr) {
+                            // Skip single unencodable glyph rather than failing the document
+                            console.warn('Skipped unencodable PDF word:', rawText, wordErr);
+                        }
+                    });
+                }
+
+                await worker.terminate();
+                state.activeWorker = null;
+
+                if (state.abortRequested) {
+                    el.statusText.textContent = 'CANCELLED — Run aborted by user';
+                    el.statEta.textContent = '—';
+                    showToast('OCR scan was cancelled.', 'info');
+                } else {
+                    el.statusText.textContent = 'Compiling searchable PDF...';
+                    const pdfBytes = await outDoc.save();
+                    state.searchablePdfUrl = URL.createObjectURL(new Blob([pdfBytes], { type: 'application/pdf' }));
+
+                    el.progressPercent.textContent = '100%';
+                    el.progressBar.style.width = '100%';
+                    el.statEta.textContent = 'Done';
+                    el.statusText.textContent = `COMPLETE — ${state.numPages} ${state.numPages === 1 ? 'page' : 'pages'} processed`;
+
+                    el.exportPdfBtn.disabled = false;
+                    el.exportTxtBtn.disabled = false;
+                    el.exportJsonBtn.disabled = false;
+
+                    showToast('OCR complete! Searchable PDF, TXT, and JSON ready.', 'success');
+                }
+            } catch (err) {
+                if (!state.abortRequested) {
+                    console.error('OCR Pipeline Error:', err);
+                    el.statusText.textContent = 'ERROR — Recognition failed';
+                    showToast(`OCR Error: ${err.message || 'Unknown failure'}`, 'error');
+                }
+            } finally {
+                stopTimer();
+                state.isProcessing = false;
+                state.abortRequested = false;
+                el.startOcrBtn.disabled = false;
+                el.cancelOcrBtn.classList.add('hidden');
+                updateNavButtons();
+            }
+        }
+
+        // --- Extracted Text Inspector & Editor ---
+        function updateTextInspector() {
+            const scope = el.textScopeSelect.value;
+            if (state.pagesData.length === 0) {
+                el.extractedTextArea.value = '';
+                updateEditorStats();
+                return;
+            }
+
+            if (scope === 'page') {
+                const pageRecord = state.pagesData.find(p => p.pageNum === state.currentPage);
+                el.extractedTextArea.value = pageRecord ? pageRecord.text : '';
+            } else {
+                el.extractedTextArea.value = state.pagesData
+                    .map(p => `--- PAGE ${p.pageNum} ---\n${p.text.trim()}`)
+                    .join('\n\n');
+            }
+            updateEditorStats();
+            runTextSearch();
+        }
+
+        // Persist manual user edits back into state
+        el.extractedTextArea.addEventListener('input', () => {
+            const scope = el.textScopeSelect.value;
+            if (scope === 'page') {
+                const pageRecord = state.pagesData.find(p => p.pageNum === state.currentPage);
+                if (pageRecord) {
+                    pageRecord.text = el.extractedTextArea.value;
+                }
+            }
+            updateEditorStats();
+        });
+
+        el.textScopeSelect.addEventListener('change', updateTextInspector);
+
+        function updateEditorStats() {
+            const val = el.extractedTextArea.value;
+            const chars = val.length;
+            const words = val.trim() ? val.trim().split(/\s+/).length : 0;
+            el.editorCharCount.textContent = `${chars.toLocaleString()} chars • ${words.toLocaleString()} words`;
+        }
+
+        // Search inside extracted text
+        function runTextSearch() {
+            const query = el.textSearchInput.value.trim();
+            const content = el.extractedTextArea.value;
+            if (!query || !content) {
+                el.searchMatchBanner.classList.add('hidden');
+                return;
+            }
+            const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const matches = content.match(new RegExp(escaped, 'gi'));
+            const count = matches ? matches.length : 0;
+
+            el.searchMatchBanner.classList.remove('hidden');
+            el.searchMatchCount.textContent = `${count} ${count === 1 ? 'match' : 'matches'} for "${query}"`;
+
+            if (count > 0) {
+                const firstIdx = content.toLowerCase().indexOf(query.toLowerCase());
+                if (firstIdx !== -1) {
+                    el.extractedTextArea.focus();
+                    el.extractedTextArea.setSelectionRange(firstIdx, firstIdx + query.length);
+                }
+            }
+        }
+
+        el.textSearchInput.addEventListener('input', runTextSearch);
+        el.clearSearchBtn.addEventListener('click', () => {
+            el.textSearchInput.value = '';
+            el.searchMatchBanner.classList.add('hidden');
+        });
+
+        // Copy to Clipboard (using safe fallback for iframe compatibility)
+        el.copyTextBtn.addEventListener('click', () => {
+            const text = el.extractedTextArea.value;
+            if (!text) {
+                showToast('Nothing to copy yet.', 'info');
+                return;
+            }
+            el.extractedTextArea.select();
+            try {
+                document.execCommand('copy');
+                showToast('Extracted text copied to clipboard!', 'success');
+            } catch (err) {
+                showToast('Unable to copy text automatically.', 'error');
+            }
+            window.getSelection().removeAllRanges();
+        });
+
+        // --- Export Handlers ---
+        function getBaseFilename() {
+            if (!state.file) return 'document';
+            return state.file.name.replace(/\.[^/.]+$/, '');
+        }
+
+        el.exportPdfBtn.addEventListener('click', () => {
+            if (!state.searchablePdfUrl) return;
+            const a = document.createElement('a');
+            a.href = state.searchablePdfUrl;
+            a.download = `searchable_${getBaseFilename()}.pdf`;
+            a.click();
+            showToast('Downloading Searchable PDF...', 'success');
+        });
+
+        el.exportTxtBtn.addEventListener('click', () => {
+            if (state.pagesData.length === 0) return;
+            const fullText = state.textScopeSelect.value === 'all'
+                ? el.extractedTextArea.value
+                : state.pagesData.map(p => `=== Page ${p.pageNum} ===\n${p.text.trim()}`).join('\n\n');
+
+            const blob = new Blob([fullText], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${getBaseFilename()}_ocr.txt`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Downloaded Plain Text (.TXT)', 'success');
+        });
+
+        el.exportJsonBtn.addEventListener('click', () => {
+            if (state.pagesData.length === 0) return;
+            const exportPayload = {
+                fileName: state.file.name,
+                language: el.langSelect.value,
+                renderScale: state.scale,
+                preprocessed: el.preprocessToggle.checked,
+                exportedAt: new Date().toISOString(),
+                totalPages: state.numPages,
+                pages: state.pagesData.map(p => ({
+                    pageNumber: p.pageNum,
+                    dimensions: { width: p.width, height: p.height },
+                    averageConfidence: Number(p.confidence.toFixed(2)),
+                    text: p.text,
+                    words: p.words
+                }))
+            };
+            const blob = new Blob([JSON.stringify(exportPayload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${getBaseFilename()}_ocr_data.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Downloaded Structured OCR JSON', 'success');
+        });
+    </script>
+</body>
+</html>
