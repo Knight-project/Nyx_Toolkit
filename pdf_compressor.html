@@ -1,0 +1,1776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShrinkPDF — Client-Side PDF Compressor & Downsampler</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- PDF.js (v3.11.174 UMD build for reliable global access & worker setup) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- jsPDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* Custom subtle checkered transparency grid behind preview canvases */
+    .checker-bg {
+      background-color: #f8fafc;
+      background-image:
+        linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+        linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    }
+    .dark .checker-bg {
+      background-color: #0f172a;
+      background-image:
+        linear-gradient(45deg, #1e293b 25%, transparent 25%),
+        linear-gradient(-45deg, #1e293b 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #1e293b 75%),
+        linear-gradient(-45deg, transparent 75%, #1e293b 75%);
+    }
+
+    /* Custom range slider styling */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: #cbd5e1;
+    }
+    .dark input[type="range"]::-webkit-slider-runnable-track {
+      background: #334155;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 18px;
+      width: 18px;
+      border-radius: 50%;
+      background: #4f46e5;
+      margin-top: -6px;
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+      transition: transform 0.15s ease, background-color 0.15s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.12);
+      background: #4338ca;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col font-sans antialiased transition-colors duration-200">
+
+  <!-- Top Navigation & Privacy Header -->
+  <header class="sticky top-0 z-30 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-sm">
+          <i data-lucide="file-down" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white leading-none">
+            ShrinkPDF
+          </h1>
+          <p class="text-xs text-slate-500 dark:text-slate-400 hidden sm:block mt-0.5">
+            Client-Side Compressor &amp; Downsampler
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <!-- 100% Client-Side Privacy Badge -->
+        <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70" title="All PDF rendering and compression runs locally in your browser">
+          <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0"></i>
+          <span>100% Private &bull; Files Never Leave Your Device</span>
+        </div>
+
+        <!-- Theme Toggle -->
+        <button id="themeToggle" type="button" aria-label="Toggle color theme" class="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+          <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
+          <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Inline Notification Banner (Replaces alert/confirm) -->
+  <div id="toastBanner" class="hidden max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+    <div id="toastContent" class="flex items-start justify-between gap-3 p-4 rounded-xl border text-sm shadow-sm">
+      <div class="flex items-start gap-2.5">
+        <i id="toastIcon" data-lucide="alert-circle" class="w-5 h-5 shrink-0 mt-0.5"></i>
+        <div>
+          <p id="toastTitle" class="font-semibold"></p>
+          <p id="toastMessage" class="text-xs mt-0.5 opacity-90"></p>
+        </div>
+      </div>
+      <button id="toastClose" type="button" class="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors" aria-label="Dismiss notification">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Content Area -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+
+    <!-- STEP 1: Drag-and-Drop Upload View -->
+    <section id="uploadView" class="max-w-2xl mx-auto my-6 sm:my-12">
+      <div class="text-center mb-6">
+        <h2 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+          Compress &amp; Downsample PDFs Locally
+        </h2>
+        <p class="mt-2 text-sm sm:text-base text-slate-600 dark:text-slate-400">
+          Control DPI resolution, JPEG quality, and color modes with real-time visual inspection before exporting.
+        </p>
+      </div>
+
+      <div id="dropZone" tabindex="0" role="button" aria-label="Upload PDF file by clicking or dragging and dropping"
+        class="group relative rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 sm:p-14 text-center cursor-pointer transition-all duration-200 hover:border-indigo-500 dark:hover:border-indigo-400 hover:bg-indigo-50/30 dark:hover:bg-indigo-950/20 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        <input id="fileInput" type="file" accept="application/pdf,.pdf" class="hidden" />
+
+        <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+          <i data-lucide="upload-cloud" class="w-8 h-8"></i>
+        </div>
+
+        <p class="text-base sm:text-lg font-semibold text-slate-900 dark:text-white">
+          Drop your PDF file here, or <span class="text-indigo-600 dark:text-indigo-400 underline underline-offset-4">browse</span>
+        </p>
+        <p class="mt-1.5 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+          Supports multi-page documents &bull; Zero server uploads &bull; Instant browser processing
+        </p>
+
+        <div class="mt-6 flex flex-wrap items-center justify-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+          <span class="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg">
+            <i data-lucide="sliders" class="w-3.5 h-3.5 text-indigo-500"></i> 50–300 DPI Control
+          </span>
+          <span class="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg">
+            <i data-lucide="eye" class="w-3.5 h-3.5 text-indigo-500"></i> Live Split Preview
+          </span>
+          <span class="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg">
+            <i data-lucide="contrast" class="w-3.5 h-3.5 text-indigo-500"></i> Grayscale &amp; 1-Bit B&amp;W
+          </span>
+        </div>
+      </div>
+
+      <!-- Loading Spinner when parsing PDF -->
+      <div id="loadingPdfIndicator" class="hidden mt-6 flex items-center justify-center gap-3 text-sm text-slate-600 dark:text-slate-300">
+        <svg class="animate-spin h-5 w-5 text-indigo-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+        </svg>
+        <span>Inspecting PDF structure locally...</span>
+      </div>
+    </section>
+
+    <!-- STEP 2: Workspace (Controls + Live Comparison + Batch Output) -->
+    <section id="workspaceView" class="hidden space-y-6">
+
+      <!-- Uploaded File Metadata Bar -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:px-6 flex flex-wrap items-center justify-between gap-4 shadow-sm">
+        <div class="flex items-center gap-3.5 min-w-0">
+          <div class="w-11 h-11 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+            <i data-lucide="file-text" class="w-6 h-6"></i>
+          </div>
+          <div class="min-w-0">
+            <h2 id="metaFileName" class="text-sm sm:text-base font-semibold text-slate-900 dark:text-white truncate">
+              document.pdf
+            </h2>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <span id="metaFileSize" class="font-medium text-slate-700 dark:text-slate-300">0 MB</span>
+              <span>&bull;</span>
+              <span id="metaPageCount">0 pages</span>
+              <span>&bull;</span>
+              <span id="metaDimensions">Letter / A4</span>
+            </div>
+          </div>
+        </div>
+
+        <button id="resetFileBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors">
+          <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+          <span>Choose Another PDF</span>
+        </button>
+      </div>
+
+      <!-- Main Two-Column Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+        <!-- LEFT COLUMN: Compression & Downsampling Controls -->
+        <div class="lg:col-span-5 space-y-5">
+
+          <!-- Presets Card -->
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+            <div class="flex items-center justify-between mb-3.5">
+              <h3 class="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <i data-lucide="sparkles" class="w-4 h-4 text-indigo-500"></i>
+                Compression Presets
+              </h3>
+              <span id="activePresetBadge" class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                eBook / Standard
+              </span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5" id="presetGrid">
+              <!-- Screen / Web -->
+              <button type="button" data-preset="screen" class="preset-card text-left p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-indigo-400 transition-all">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-semibold text-slate-900 dark:text-white">Screen / Web</span>
+                  <i data-lucide="globe" class="w-3.5 h-3.5 text-slate-400"></i>
+                </div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">72 DPI &bull; 50% JPEG</p>
+                <span class="inline-block mt-1.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">Max compression</span>
+              </button>
+
+              <!-- eBook / Standard -->
+              <button type="button" data-preset="ebook" class="preset-card text-left p-3 rounded-xl border-2 border-indigo-600 bg-indigo-50/40 dark:bg-indigo-950/30 transition-all">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-semibold text-slate-900 dark:text-white">eBook / Standard</span>
+                  <i data-lucide="book-open" class="w-3.5 h-3.5 text-indigo-500"></i>
+                </div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">150 DPI &bull; 75% JPEG</p>
+                <span class="inline-block mt-1.5 text-[10px] font-medium text-indigo-600 dark:text-indigo-400">Balanced quality</span>
+              </button>
+
+              <!-- Print / High Quality -->
+              <button type="button" data-preset="print" class="preset-card text-left p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-indigo-400 transition-all">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-semibold text-slate-900 dark:text-white">Print / High</span>
+                  <i data-lucide="printer" class="w-3.5 h-3.5 text-slate-400"></i>
+                </div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">300 DPI &bull; 90% JPEG</p>
+                <span class="inline-block mt-1.5 text-[10px] font-medium text-slate-500 dark:text-slate-400">Light compression</span>
+              </button>
+
+              <!-- Custom -->
+              <button type="button" data-preset="custom" class="preset-card text-left p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-indigo-400 transition-all">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-semibold text-slate-900 dark:text-white">Custom</span>
+                  <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-slate-400"></i>
+                </div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Manual tuning</p>
+                <span class="inline-block mt-1.5 text-[10px] font-medium text-slate-500 dark:text-slate-400">Fine-grained control</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Fine-Grained Controls Card -->
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-5 shadow-sm">
+            <h3 class="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <i data-lucide="settings-2" class="w-4 h-4 text-indigo-500"></i>
+              Downsampling &amp; Image Settings
+            </h3>
+
+            <!-- Target DPI Slider -->
+            <div>
+              <div class="flex items-center justify-between text-xs mb-2">
+                <label for="dpiSlider" class="font-medium text-slate-700 dark:text-slate-300">
+                  Target Resolution (DPI)
+                </label>
+                <span id="dpiValue" class="font-mono font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/70 px-2 py-0.5 rounded">
+                  150 DPI
+                </span>
+              </div>
+              <input id="dpiSlider" type="range" min="50" max="300" step="5" value="150" class="w-full" />
+              <div class="flex justify-between text-[10px] text-slate-400 mt-1">
+                <span>50 DPI (Tiny)</span>
+                <span>150 DPI (Standard)</span>
+                <span>300 DPI (Crisp)</span>
+              </div>
+            </div>
+
+            <!-- JPEG Quality Slider -->
+            <div>
+              <div class="flex items-center justify-between text-xs mb-2">
+                <label for="qualitySlider" class="font-medium text-slate-700 dark:text-slate-300">
+                  Image Quality (JPEG)
+                </label>
+                <span id="qualityValue" class="font-mono font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/70 px-2 py-0.5 rounded">
+                  75%
+                </span>
+              </div>
+              <input id="qualitySlider" type="range" min="10" max="100" step="5" value="75" class="w-full" />
+              <div class="flex justify-between text-[10px] text-slate-400 mt-1">
+                <span>10% (Heavy)</span>
+                <span>60%</span>
+                <span>100% (Lossless-like)</span>
+              </div>
+            </div>
+
+            <!-- Color Mode Selector -->
+            <div>
+              <label class="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
+                Color Mode
+              </label>
+              <div class="grid grid-cols-3 gap-2" id="colorModeGroup">
+                <button type="button" data-color="rgb" class="color-btn py-2 px-2.5 rounded-xl text-xs font-medium border-2 border-indigo-600 bg-indigo-50/50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-center transition-all">
+                  Full Color
+                </button>
+                <button type="button" data-color="grayscale" class="color-btn py-2 px-2.5 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-300 text-center transition-all">
+                  Grayscale
+                </button>
+                <button type="button" data-color="bw" class="color-btn py-2 px-2.5 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-300 text-center transition-all" title="High-Contrast 1-bit thresholded look for scanned text">
+                  High-Contrast B&amp;W
+                </button>
+              </div>
+
+              <!-- Optional Threshold Slider shown only in High-Contrast B&W mode -->
+              <div id="bwThresholdContainer" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <div class="flex items-center justify-between text-xs mb-1.5">
+                  <label for="thresholdSlider" class="text-slate-600 dark:text-slate-400">B&amp;W Luminance Threshold</label>
+                  <span id="thresholdValue" class="font-mono text-xs font-semibold text-slate-700 dark:text-slate-300">165</span>
+                </div>
+                <input id="thresholdSlider" type="range" min="60" max="230" step="5" value="165" class="w-full" />
+              </div>
+            </div>
+
+            <!-- Smart Target Size Auto-Optimizer -->
+            <div class="pt-3 border-t border-slate-100 dark:border-slate-800">
+              <div class="flex items-center justify-between mb-2">
+                <label for="targetSizeInput" class="text-xs font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <i data-lucide="target" class="w-3.5 h-3.5 text-indigo-500"></i>
+                  Smart Target Max Size (MB)
+                </label>
+                <span class="text-[10px] text-slate-400">Auto-tunes DPI &amp; Quality</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <div class="relative flex-1">
+                  <input id="targetSizeInput" type="number" min="0.1" max="500" step="0.1" placeholder="e.g. 2.0"
+                    class="w-full pl-3 pr-10 py-2 text-xs font-mono rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                  <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-medium text-slate-400">MB</span>
+                </div>
+                <button id="autoFitBtn" type="button"
+                  class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/70 dark:hover:bg-indigo-900/70 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 transition-colors shrink-0 inline-flex items-center gap-1.5">
+                  <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+                  <span>Auto-Fit</span>
+                </button>
+              </div>
+              <p id="autoFitStatus" class="hidden text-[11px] text-indigo-600 dark:text-indigo-400 mt-1.5"></p>
+            </div>
+
+            <!-- Page Range Selection & Quick Page Strip -->
+            <div class="pt-3 border-t border-slate-100 dark:border-slate-800">
+              <div class="flex items-center justify-between mb-2">
+                <label class="text-xs font-medium text-slate-700 dark:text-slate-300">Pages to Compress</label>
+                <div class="inline-flex rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 text-xs">
+                  <button type="button" id="rangeAllBtn" class="px-2.5 py-1 rounded-md font-medium bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition-all">
+                    All Pages
+                  </button>
+                  <button type="button" id="rangeCustomBtn" class="px-2.5 py-1 rounded-md font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all">
+                    Custom
+                  </button>
+                </div>
+              </div>
+
+              <div id="customRangeInputWrap" class="hidden mt-2">
+                <input id="pageRangeInput" type="text" placeholder="e.g., 1-5, 8, 11-13"
+                  class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                <p id="pageRangeHelper" class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  Enter page numbers or ranges separated by commas.
+                </p>
+              </div>
+
+              <!-- Interactive Page Selector Pills (Click to preview, toggle inclusion) -->
+              <div class="mt-2.5">
+                <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 mb-1.5">
+                  <span>Quick Page Navigator &amp; Toggle</span>
+                  <span id="selectedPagesCountTag" class="font-medium text-indigo-600 dark:text-indigo-400">All included</span>
+                </div>
+                <div id="pageStripContainer" class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-1.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800">
+                  <!-- Page pills populated dynamically -->
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Primary Batch Compress Action & Results Card -->
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
+            <div class="flex items-center gap-2">
+              <button id="compressBtn" type="button"
+                class="flex-1 py-3.5 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-semibold text-sm shadow-md shadow-indigo-600/20 flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+                <i data-lucide="zap" class="w-4 h-4"></i>
+                <span id="compressBtnLabel">Compress PDF</span>
+              </button>
+
+              <button id="cancelCompressBtn" type="button"
+                class="hidden py-3.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm shadow-sm flex items-center justify-center gap-1.5 transition-colors">
+                <i data-lucide="square" class="w-4 h-4"></i>
+                <span>Cancel</span>
+              </button>
+            </div>
+
+            <!-- Real-time Progress Bar & ETA -->
+            <div id="progressContainer" class="hidden space-y-2">
+              <div class="flex items-center justify-between text-xs font-medium">
+                <span id="progressText" class="text-slate-700 dark:text-slate-300">Processing page 1 of 1...</span>
+                <div class="flex items-center gap-2">
+                  <span id="progressEta" class="text-[11px] text-slate-400 font-mono">ETA: —</span>
+                  <span id="progressPercent" class="font-mono text-indigo-600 dark:text-indigo-400">0%</span>
+                </div>
+              </div>
+              <div class="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                <div id="progressBar" class="h-full bg-indigo-600 rounded-full transition-all duration-150" style="width: 0%"></div>
+              </div>
+            </div>
+
+            <!-- Batch Results Summary Card -->
+            <div id="resultsCard" class="hidden rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/80 p-4 space-y-4">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                  <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                  Compression Complete
+                </span>
+                <span id="resultSavedBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-600 text-white">
+                  -68%
+                </span>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3 text-center">
+                <div class="bg-white/80 dark:bg-slate-900/80 p-2.5 rounded-lg border border-emerald-100 dark:border-emerald-900/50">
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400">Original Size</p>
+                  <p id="resultOriginalSize" class="text-sm font-bold text-slate-800 dark:text-slate-200 mt-0.5">0 MB</p>
+                </div>
+                <div class="bg-white/80 dark:bg-slate-900/80 p-2.5 rounded-lg border border-emerald-100 dark:border-emerald-900/50">
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400">Compressed Size</p>
+                  <p id="resultCompressedSize" class="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">0 MB</p>
+                </div>
+              </div>
+
+              <div id="resultLargerNote" class="hidden text-[11px] text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/70 p-2.5 rounded-lg border border-amber-200 dark:border-amber-800 space-y-2">
+                <p>
+                  This vector-heavy PDF became larger when rasterized at current settings. Lower DPI and JPEG quality to shrink it below the original size.
+                </p>
+                <button id="applySmallerFixBtn" type="button" class="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold text-[11px] transition-colors">
+                  Apply 96 DPI &amp; 55% Quality
+                </button>
+              </div>
+
+              <div class="flex flex-col sm:flex-row gap-2">
+                <a id="downloadBtn" href="#" download="compressed.pdf"
+                  class="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition-colors">
+                  <i data-lucide="download" class="w-4 h-4"></i>
+                  <span>Download Compressed PDF</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT COLUMN: Live Visual Preview & Before/After Comparison -->
+        <div class="lg:col-span-7 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
+
+          <!-- Preview Toolbar -->
+          <div class="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <span class="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <i data-lucide="split-square-horizontal" class="w-4 h-4 text-indigo-500"></i>
+                Live Quality Preview
+              </span>
+              <span id="previewRenderingSpinner" class="hidden inline-flex items-center gap-1 text-[11px] text-indigo-600 dark:text-indigo-400 font-medium">
+                <svg class="animate-spin h-3.5 w-3.5" viewBox="0 0 24 24" fill="none">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                  <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                </svg>
+                Updating...
+              </span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <!-- Zoom Controls -->
+              <div class="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs" id="zoomControlsGroup">
+                <button type="button" data-zoom="fit" class="zoom-btn px-2 py-1 rounded-lg font-medium bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition-all">
+                  Fit
+                </button>
+                <button type="button" data-zoom="1" class="zoom-btn px-2 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all">
+                  100%
+                </button>
+                <button type="button" data-zoom="1.5" class="zoom-btn px-2 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all">
+                  150%
+                </button>
+                <button type="button" data-zoom="2" class="zoom-btn px-2 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all">
+                  200%
+                </button>
+              </div>
+
+              <!-- Page Selector Controls -->
+              <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                <button id="prevPageBtn" type="button" aria-label="Previous preview page" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none transition-colors">
+                  <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                </button>
+                <span class="text-xs font-medium px-2 text-slate-700 dark:text-slate-300 select-none">
+                  Page <span id="previewPageNum">1</span> of <span id="previewTotalPages">1</span>
+                </span>
+                <button id="nextPageBtn" type="button" aria-label="Next preview page" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none transition-colors">
+                  <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Real-Time Size Estimation Strip -->
+          <div class="px-4 py-2.5 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-4">
+              <div>
+                <span class="text-slate-500 dark:text-slate-400">This Page Output:</span>
+                <span id="estPageSize" class="font-mono font-semibold text-slate-800 dark:text-slate-200 ml-1">—</span>
+              </div>
+              <div class="hidden sm:block text-slate-300 dark:text-slate-700">|</div>
+              <div>
+                <span class="text-slate-500 dark:text-slate-400">Est. Total PDF:</span>
+                <span id="estTotalSize" class="font-mono font-semibold text-indigo-600 dark:text-indigo-400 ml-1">—</span>
+                <span id="estSavingsTag" class="ml-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"></span>
+              </div>
+            </div>
+            <span id="zoomHintLabel" class="text-[11px] text-slate-400 hidden md:inline">Drag split bar &bull; Wheel to zoom</span>
+          </div>
+
+          <!-- Interactive Split-Slider Comparison Viewport with Zoom & Pan -->
+          <div id="comparisonViewport" class="relative w-full checker-bg flex items-center justify-center p-4 sm:p-6 min-h-[420px] sm:min-h-[540px] max-h-[680px] overflow-auto select-none">
+
+            <div id="comparisonStage" class="relative shadow-xl rounded-lg overflow-hidden bg-white transition-transform duration-100 origin-center" style="transform: scale(1);">
+              <!-- Compressed Layer (Base full width) -->
+              <img id="compressedPreviewImg" alt="Compressed PDF page preview" class="block max-w-full h-auto pointer-events-none select-none" />
+
+              <!-- Original Layer (Clipped on the left side of slider) -->
+              <div id="originalClipWrapper" class="absolute inset-0 overflow-hidden pointer-events-none select-none" style="clip-path: inset(0 50% 0 0);">
+                <img id="originalPreviewImg" alt="Original PDF page preview" class="block w-full h-full object-contain pointer-events-none select-none" />
+              </div>
+
+              <!-- Labels -->
+              <span class="absolute top-3 left-3 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-900/75 text-white backdrop-blur-sm pointer-events-none">
+                Original
+              </span>
+              <span id="compressedBadgeLabel" class="absolute top-3 right-3 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-indigo-600/90 text-white backdrop-blur-sm pointer-events-none">
+                Compressed (150 DPI)
+              </span>
+
+              <!-- Vertical Split Divider & Draggable Handle -->
+              <div id="splitDivider" class="absolute top-0 bottom-0 w-0.5 bg-indigo-500 shadow-[0_0_8px_rgba(0,0,0,0.4)] cursor-ew-resize" style="left: 50%;">
+                <div id="splitHandle" role="slider" aria-label="Before and after comparison slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0"
+                  class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-indigo-600 text-white border-2 border-white shadow-lg flex items-center justify-center cursor-ew-resize hover:scale-110 transition-transform">
+                  <i data-lucide="chevrons-left-right" class="w-4 h-4"></i>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- Quick Zoom / Split Reset Footer -->
+          <div class="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span>Shortcuts: <kbd class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-mono">&larr;/&rarr;</kbd> Flip Page &bull; <kbd class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-mono">Space</kbd> Toggle Split</span>
+            <button id="centerSplitBtn" type="button" class="text-indigo-600 dark:text-indigo-400 hover:underline font-medium">
+              Reset Split &amp; Zoom
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200 dark:border-slate-800 py-4 px-4 text-center text-xs text-slate-500 dark:text-slate-400">
+    Powered by <span class="font-medium text-slate-700 dark:text-slate-300">PDF.js</span> &amp; <span class="font-medium text-slate-700 dark:text-slate-300">jsPDF</span> &bull; Zero server processing &bull; Works offline once loaded.
+  </footer>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      // Initialize Lucide icons
+      if (window.lucide) {
+        lucide.createIcons();
+      }
+
+      // Configure PDF.js worker
+      if (window.pdfjsLib) {
+        pdfjsLib.GlobalWorkerOptions.workerSrc =
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+
+      // =========================================================================
+      // Application State (Strictly decoupled from DOM element references)
+      // =========================================================================
+      const state = {
+        file: null,
+        fileName: '',
+        originalBytes: 0,
+        pdfDoc: null,
+        totalPages: 0,
+        previewPage: 1,
+        preset: 'ebook',
+        dpi: 150,
+        quality: 75,         // 10 to 100
+        colorMode: 'rgb',    // 'rgb' | 'grayscale' | 'bw'
+        bwThreshold: 165,    // 60 to 230
+        rangeMode: 'all',    // 'all' | 'custom'
+        customRangeStr: '',
+        selectedPages: new Set(),
+        splitPercent: 50,
+        zoomMode: 'fit',     // 'fit' | 1 | 1.5 | 2
+        isProcessing: false,
+        cancelRequested: false,
+        downloadUrl: null,
+        previewDebounceTimer: null,
+        previewRenderToken: 0,
+        lastPreviewByteLength: 0
+      };
+
+      const PRESETS = {
+        screen: { label: 'Screen / Web', dpi: 72, quality: 50 },
+        ebook:  { label: 'eBook / Standard', dpi: 150, quality: 75 },
+        print:  { label: 'Print / High Quality', dpi: 300, quality: 90 },
+        custom: { label: 'Custom', dpi: null, quality: null }
+      };
+
+      // =========================================================================
+      // DOM Element References (Verified against exact HTML id attributes)
+      // =========================================================================
+      const dom = {
+        themeToggle: document.getElementById('themeToggle'),
+        toastBanner: document.getElementById('toastBanner'),
+        toastContent: document.getElementById('toastContent'),
+        toastIcon: document.getElementById('toastIcon'),
+        toastTitle: document.getElementById('toastTitle'),
+        toastMessage: document.getElementById('toastMessage'),
+        toastClose: document.getElementById('toastClose'),
+
+        uploadView: document.getElementById('uploadView'),
+        dropZone: document.getElementById('dropZone'),
+        fileInput: document.getElementById('fileInput'),
+        loadingPdfIndicator: document.getElementById('loadingPdfIndicator'),
+
+        workspaceView: document.getElementById('workspaceView'),
+        metaFileName: document.getElementById('metaFileName'),
+        metaFileSize: document.getElementById('metaFileSize'),
+        metaPageCount: document.getElementById('metaPageCount'),
+        metaDimensions: document.getElementById('metaDimensions'),
+        resetFileBtn: document.getElementById('resetFileBtn'),
+
+        presetGrid: document.getElementById('presetGrid'),
+        activePresetBadge: document.getElementById('activePresetBadge'),
+        dpiSlider: document.getElementById('dpiSlider'),
+        dpiValue: document.getElementById('dpiValue'),
+        qualitySlider: document.getElementById('qualitySlider'),
+        qualityValue: document.getElementById('qualityValue'),
+        colorModeGroup: document.getElementById('colorModeGroup'),
+        bwThresholdContainer: document.getElementById('bwThresholdContainer'),
+        thresholdSlider: document.getElementById('thresholdSlider'),
+        thresholdValue: document.getElementById('thresholdValue'),
+
+        targetSizeInput: document.getElementById('targetSizeInput'),
+        autoFitBtn: document.getElementById('autoFitBtn'),
+        autoFitStatus: document.getElementById('autoFitStatus'),
+
+        rangeAllBtn: document.getElementById('rangeAllBtn'),
+        rangeCustomBtn: document.getElementById('rangeCustomBtn'),
+        customRangeInputWrap: document.getElementById('customRangeInputWrap'),
+        pageRangeInput: document.getElementById('pageRangeInput'),
+        pageRangeHelper: document.getElementById('pageRangeHelper'),
+        selectedPagesCountTag: document.getElementById('selectedPagesCountTag'),
+        pageStripContainer: document.getElementById('pageStripContainer'),
+
+        compressBtn: document.getElementById('compressBtn'),
+        compressBtnLabel: document.getElementById('compressBtnLabel'),
+        cancelCompressBtn: document.getElementById('cancelCompressBtn'),
+        progressContainer: document.getElementById('progressContainer'),
+        progressText: document.getElementById('progressText'),
+        progressEta: document.getElementById('progressEta'),
+        progressPercent: document.getElementById('progressPercent'),
+        progressBar: document.getElementById('progressBar'),
+
+        resultsCard: document.getElementById('resultsCard'),
+        resultSavedBadge: document.getElementById('resultSavedBadge'),
+        resultOriginalSize: document.getElementById('resultOriginalSize'),
+        resultCompressedSize: document.getElementById('resultCompressedSize'),
+        resultLargerNote: document.getElementById('resultLargerNote'),
+        applySmallerFixBtn: document.getElementById('applySmallerFixBtn'),
+        downloadBtn: document.getElementById('downloadBtn'),
+
+        previewRenderingSpinner: document.getElementById('previewRenderingSpinner'),
+        zoomControlsGroup: document.getElementById('zoomControlsGroup'),
+        zoomHintLabel: document.getElementById('zoomHintLabel'),
+        prevPageBtn: document.getElementById('prevPageBtn'),
+        nextPageBtn: document.getElementById('nextPageBtn'),
+        previewPageNum: document.getElementById('previewPageNum'),
+        previewTotalPages: document.getElementById('previewTotalPages'),
+        estPageSize: document.getElementById('estPageSize'),
+        estTotalSize: document.getElementById('estTotalSize'),
+        estSavingsTag: document.getElementById('estSavingsTag'),
+
+        comparisonViewport: document.getElementById('comparisonViewport'),
+        comparisonStage: document.getElementById('comparisonStage'),
+        compressedPreviewImg: document.getElementById('compressedPreviewImg'),
+        originalClipWrapper: document.getElementById('originalClipWrapper'),
+        originalPreviewImg: document.getElementById('originalPreviewImg'),
+        compressedBadgeLabel: document.getElementById('compressedBadgeLabel'),
+        splitDivider: document.getElementById('splitDivider'),
+        splitHandle: document.getElementById('splitHandle'),
+        centerSplitBtn: document.getElementById('centerSplitBtn')
+      };
+
+      // =========================================================================
+      // Theme Management
+      // =========================================================================
+      function initTheme() {
+        const saved = localStorage.getItem('shrinkpdf-theme');
+        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (saved === 'dark' || (!saved && prefersDark)) {
+          document.documentElement.classList.add('dark');
+        }
+      }
+      initTheme();
+
+      dom.themeToggle?.addEventListener('click', () => {
+        const isDark = document.documentElement.classList.toggle('dark');
+        localStorage.setItem('shrinkpdf-theme', isDark ? 'dark' : 'light');
+      });
+
+      // =========================================================================
+      // Utility Helpers
+      // =========================================================================
+      function formatBytes(bytes) {
+        if (!bytes || bytes <= 0) return '0 B';
+        const k = 1024;
+        const sizes = ['B', 'KB', 'MB', 'GB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        const val = bytes / Math.pow(k, i);
+        return `${val.toFixed(i === 0 ? 0 : val >= 100 ? 1 : 2)} ${sizes[i]}`;
+      }
+
+      function formatCompactRange(pagesArray) {
+        if (!pagesArray || pagesArray.length === 0) return '';
+        const sorted = [...pagesArray].sort((a, b) => a - b);
+        const ranges = [];
+        let start = sorted[0];
+        let prev = sorted[0];
+        for (let i = 1; i <= sorted.length; i++) {
+          if (i < sorted.length && sorted[i] === prev + 1) {
+            prev = sorted[i];
+          } else {
+            ranges.push(start === prev ? `${start}` : `${start}-${prev}`);
+            if (i < sorted.length) {
+              start = sorted[i];
+              prev = sorted[i];
+            }
+          }
+        }
+        return ranges.join(', ');
+      }
+
+      function showToast(type, title, message) {
+        if (!dom.toastBanner) return;
+        dom.toastBanner.classList.remove('hidden');
+        if (dom.toastTitle) dom.toastTitle.textContent = title;
+        if (dom.toastMessage) dom.toastMessage.textContent = message;
+
+        if (type === 'error') {
+          dom.toastContent.className =
+            'flex items-start justify-between gap-3 p-4 rounded-xl border text-sm shadow-sm bg-rose-50 border-rose-200 text-rose-800 dark:bg-rose-950/70 dark:border-rose-800 dark:text-rose-200';
+          dom.toastIcon?.setAttribute('data-lucide', 'alert-triangle');
+        } else {
+          dom.toastContent.className =
+            'flex items-start justify-between gap-3 p-4 rounded-xl border text-sm shadow-sm bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/70 dark:border-amber-800 dark:text-amber-200';
+          dom.toastIcon?.setAttribute('data-lucide', 'info');
+        }
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function hideToast() {
+        dom.toastBanner?.classList.add('hidden');
+      }
+      dom.toastClose?.addEventListener('click', hideToast);
+
+      /**
+       * Parses a page range string like "1-5, 8, 10-12" into sorted unique 1-based page numbers.
+       */
+      function parsePageRange(rangeStr, totalPages) {
+        const safeStr = typeof rangeStr === 'string' ? rangeStr : '';
+        if (state.rangeMode === 'all' || !safeStr.trim()) {
+          return Array.from({ length: totalPages }, (_, i) => i + 1);
+        }
+        const pages = new Set();
+        const parts = safeStr.split(',');
+        for (const rawPart of parts) {
+          const part = rawPart.trim();
+          if (!part) continue;
+          if (part.includes('-')) {
+            const [startStr, endStr] = part.split('-').map(s => s.trim());
+            const start = parseInt(startStr, 10);
+            const end = parseInt(endStr, 10);
+            if (isNaN(start) || isNaN(end) || start < 1 || end > totalPages || start > end) {
+              throw new Error(`Invalid page range "${part}". Valid pages are 1 to ${totalPages}.`);
+            }
+            for (let p = start; p <= end; p++) pages.add(p);
+          } else {
+            const num = parseInt(part, 10);
+            if (isNaN(num) || num < 1 || num > totalPages) {
+              throw new Error(`Invalid page number "${part}". Valid pages are 1 to ${totalPages}.`);
+            }
+            pages.add(num);
+          }
+        }
+        const result = Array.from(pages).sort((a, b) => a - b);
+        if (result.length === 0) {
+          throw new Error('Please specify at least one valid page number.');
+        }
+        return result;
+      }
+
+      // =========================================================================
+      // Page Strip & Selection Sync
+      // =========================================================================
+      function rebuildPageStrip() {
+        if (!dom.pageStripContainer) return;
+        dom.pageStripContainer.innerHTML = '';
+
+        for (let p = 1; p <= state.totalPages; p++) {
+          const isIncluded = state.selectedPages.has(p);
+          const isCurrentPreview = state.previewPage === p;
+
+          const pill = document.createElement('div');
+          pill.className = `inline-flex items-center rounded-lg border text-xs transition-all overflow-hidden ${
+            isCurrentPreview
+              ? 'border-indigo-600 ring-1 ring-indigo-600 bg-indigo-50 dark:bg-indigo-950/60'
+              : isIncluded
+              ? 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
+              : 'border-slate-200/60 dark:border-slate-800 bg-slate-100/60 dark:bg-slate-900/40 opacity-50'
+          }`;
+
+          // Preview button (page number)
+          const previewBtn = document.createElement('button');
+          previewBtn.type = 'button';
+          previewBtn.textContent = `${p}`;
+          previewBtn.title = `Preview Page ${p}`;
+          previewBtn.className = `px-2 py-1 font-mono font-medium hover:bg-indigo-100/60 dark:hover:bg-indigo-900/40 ${
+            isCurrentPreview
+              ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+              : 'text-slate-700 dark:text-slate-300'
+          }`;
+          previewBtn.addEventListener('click', () => {
+            if (state.previewPage !== p) {
+              state.previewPage = p;
+              updatePageNavButtons();
+              rebuildPageStrip();
+              renderLivePreview();
+            }
+          });
+
+          // Toggle include/exclude checkbox button
+          const toggleBtn = document.createElement('button');
+          toggleBtn.type = 'button';
+          toggleBtn.title = isIncluded ? `Exclude Page ${p} from output` : `Include Page ${p} in output`;
+          toggleBtn.className = `px-1.5 py-1 border-l border-slate-200 dark:border-slate-700 text-[10px] font-bold ${
+            isIncluded
+              ? 'text-emerald-600 dark:text-emerald-400 hover:bg-rose-50 hover:text-rose-600'
+              : 'text-slate-400 hover:bg-emerald-50 hover:text-emerald-600'
+          }`;
+          toggleBtn.textContent = isIncluded ? '✓' : '✕';
+          toggleBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (state.selectedPages.has(p)) {
+              if (state.selectedPages.size <= 1) {
+                showToast('info', 'Minimum One Page', 'At least one page must remain selected for compression.');
+                return;
+              }
+              state.selectedPages.delete(p);
+            } else {
+              state.selectedPages.add(p);
+            }
+            syncCustomRangeFromSelection();
+          });
+
+          pill.appendChild(previewBtn);
+          pill.appendChild(toggleBtn);
+          dom.pageStripContainer.appendChild(pill);
+        }
+
+        if (dom.selectedPagesCountTag) {
+          dom.selectedPagesCountTag.textContent =
+            state.selectedPages.size === state.totalPages
+              ? `All ${state.totalPages} included`
+              : `${state.selectedPages.size} of ${state.totalPages} included`;
+        }
+      }
+
+      function syncCustomRangeFromSelection() {
+        const sorted = Array.from(state.selectedPages).sort((a, b) => a - b);
+        if (sorted.length === state.totalPages) {
+          setRangeMode('all');
+          if (dom.pageRangeInput) {
+            dom.pageRangeInput.value = `1-${state.totalPages}`;
+            state.customRangeStr = dom.pageRangeInput.value;
+          }
+        } else {
+          setRangeMode('custom', false);
+          const formatted = formatCompactRange(sorted);
+          if (dom.pageRangeInput) {
+            dom.pageRangeInput.value = formatted;
+            state.customRangeStr = formatted;
+          }
+        }
+        rebuildPageStrip();
+        schedulePreviewUpdate();
+      }
+
+      // =========================================================================
+      // File Upload & PDF Loading
+      // =========================================================================
+      dom.dropZone?.addEventListener('click', () => dom.fileInput?.click());
+      dom.dropZone?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          dom.fileInput?.click();
+        }
+      });
+
+      ['dragenter', 'dragover'].forEach(evtName => {
+        dom.dropZone?.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dom.dropZone.classList.add('border-indigo-500', 'bg-indigo-50/50', 'dark:bg-indigo-950/30');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach(evtName => {
+        dom.dropZone?.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dom.dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/50', 'dark:bg-indigo-950/30');
+        });
+      });
+
+      dom.dropZone?.addEventListener('drop', (e) => {
+        const files = e.dataTransfer?.files;
+        if (files && files.length > 0) {
+          handleSelectedFile(files[0]);
+        }
+      });
+
+      dom.fileInput?.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files.length > 0) {
+          handleSelectedFile(e.target.files[0]);
+        }
+      });
+
+      async function handleSelectedFile(file) {
+        hideToast();
+
+        if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+          showToast('error', 'Unsupported File Type', 'Please upload a valid .pdf document.');
+          return;
+        }
+
+        dom.loadingPdfIndicator?.classList.remove('hidden');
+
+        try {
+          const arrayBuffer = await file.arrayBuffer();
+          const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+          const pdfDoc = await loadingTask.promise;
+
+          if (!pdfDoc || pdfDoc.numPages < 1) {
+            throw new Error('The PDF appears to contain zero pages.');
+          }
+
+          // Inspect first page dimensions in points (72 pts = 1 inch)
+          const firstPage = await pdfDoc.getPage(1);
+          const vp = firstPage.getViewport({ scale: 1 });
+          const widthIn = (vp.width / 72).toFixed(1);
+          const heightIn = (vp.height / 72).toFixed(1);
+
+          // Revoke old download blob if any
+          if (state.downloadUrl) {
+            URL.revokeObjectURL(state.downloadUrl);
+            state.downloadUrl = null;
+          }
+
+          state.file = file;
+          state.fileName = file.name;
+          state.originalBytes = file.size;
+          state.pdfDoc = pdfDoc;
+          state.totalPages = pdfDoc.numPages;
+          state.previewPage = 1;
+          state.selectedPages = new Set(Array.from({ length: pdfDoc.numPages }, (_, i) => i + 1));
+
+          // Update Metadata UI safely
+          if (dom.metaFileName) dom.metaFileName.textContent = file.name;
+          if (dom.metaFileSize) dom.metaFileSize.textContent = formatBytes(file.size);
+          if (dom.metaPageCount) {
+            dom.metaPageCount.textContent = `${pdfDoc.numPages} ${pdfDoc.numPages === 1 ? 'page' : 'pages'}`;
+          }
+          if (dom.metaDimensions) dom.metaDimensions.textContent = `${widthIn}" × ${heightIn}" (Page 1)`;
+          if (dom.previewTotalPages) dom.previewTotalPages.textContent = pdfDoc.numPages;
+
+          // Reset results card, target size, & range inputs
+          dom.resultsCard?.classList.add('hidden');
+          dom.progressContainer?.classList.add('hidden');
+          dom.autoFitStatus?.classList.add('hidden');
+          if (dom.targetSizeInput) dom.targetSizeInput.value = '';
+          if (dom.pageRangeInput) {
+            dom.pageRangeInput.value = `1-${pdfDoc.numPages}`;
+            state.customRangeStr = dom.pageRangeInput.value;
+          }
+          setRangeMode('all', false);
+          setZoomMode('fit');
+          rebuildPageStrip();
+
+          // Switch views
+          dom.loadingPdfIndicator?.classList.add('hidden');
+          dom.uploadView?.classList.add('hidden');
+          dom.workspaceView?.classList.remove('hidden');
+
+          updatePageNavButtons();
+          await renderLivePreview();
+        } catch (err) {
+          dom.loadingPdfIndicator?.classList.add('hidden');
+          console.error('PDF load error:', err);
+
+          if (err && err.name === 'PasswordException') {
+            showToast(
+              'error',
+              'Password-Protected PDF',
+              'This PDF is encrypted with a password. Please unlock it first before compressing.'
+            );
+          } else {
+            showToast(
+              'error',
+              'Could Not Read PDF',
+              err?.message || 'The file may be corrupted or use an unsupported PDF structure.'
+            );
+          }
+        }
+      }
+
+      dom.resetFileBtn?.addEventListener('click', () => {
+        if (state.isProcessing) return;
+        if (state.downloadUrl) {
+          URL.revokeObjectURL(state.downloadUrl);
+          state.downloadUrl = null;
+        }
+        state.pdfDoc = null;
+        state.file = null;
+        if (dom.fileInput) dom.fileInput.value = '';
+        dom.workspaceView?.classList.add('hidden');
+        dom.uploadView?.classList.remove('hidden');
+        hideToast();
+      });
+
+      // =========================================================================
+      // Controls, Presets & Smart Target Size Auto-Fit
+      // =========================================================================
+      function applyPreset(presetKey) {
+        state.preset = presetKey;
+        const cfg = PRESETS[presetKey];
+        if (dom.activePresetBadge) dom.activePresetBadge.textContent = cfg.label;
+
+        document.querySelectorAll('.preset-card').forEach(card => {
+          const isSelected = card.dataset.preset === presetKey;
+          if (isSelected) {
+            card.className =
+              'preset-card text-left p-3 rounded-xl border-2 border-indigo-600 bg-indigo-50/40 dark:bg-indigo-950/30 transition-all';
+          } else {
+            card.className =
+              'preset-card text-left p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-indigo-400 transition-all';
+          }
+        });
+
+        if (cfg.dpi !== null && cfg.quality !== null) {
+          state.dpi = cfg.dpi;
+          state.quality = cfg.quality;
+          if (dom.dpiSlider) dom.dpiSlider.value = cfg.dpi;
+          if (dom.dpiValue) dom.dpiValue.textContent = `${cfg.dpi} DPI`;
+          if (dom.qualitySlider) dom.qualitySlider.value = cfg.quality;
+          if (dom.qualityValue) dom.qualityValue.textContent = `${cfg.quality}%`;
+        }
+
+        schedulePreviewUpdate();
+      }
+
+      dom.presetGrid?.addEventListener('click', (e) => {
+        const card = e.target.closest('.preset-card');
+        if (!card) return;
+        applyPreset(card.dataset.preset);
+      });
+
+      dom.dpiSlider?.addEventListener('input', (e) => {
+        state.dpi = parseInt(e.target.value, 10);
+        if (dom.dpiValue) dom.dpiValue.textContent = `${state.dpi} DPI`;
+        if (state.preset !== 'custom') applyPreset('custom');
+        else schedulePreviewUpdate();
+      });
+
+      dom.qualitySlider?.addEventListener('input', (e) => {
+        state.quality = parseInt(e.target.value, 10);
+        if (dom.qualityValue) dom.qualityValue.textContent = `${state.quality}%`;
+        if (state.preset !== 'custom') applyPreset('custom');
+        else schedulePreviewUpdate();
+      });
+
+      dom.applySmallerFixBtn?.addEventListener('click', () => {
+        state.dpi = 96;
+        state.quality = 55;
+        if (dom.dpiSlider) dom.dpiSlider.value = 96;
+        if (dom.dpiValue) dom.dpiValue.textContent = '96 DPI';
+        if (dom.qualitySlider) dom.qualitySlider.value = 55;
+        if (dom.qualityValue) dom.qualityValue.textContent = '55%';
+        applyPreset('custom');
+      });
+
+      // Smart Target File Size Optimizer (Binary-style probe on preview page)
+      dom.autoFitBtn?.addEventListener('click', async () => {
+        if (!state.pdfDoc || state.isProcessing) return;
+        const targetMb = parseFloat(dom.targetSizeInput?.value || '');
+        if (isNaN(targetMb) || targetMb <= 0) {
+          showToast('info', 'Enter Target Size', 'Please enter a valid target file size in MB (e.g., 2.0).');
+          dom.targetSizeInput?.focus();
+          return;
+        }
+
+        const targetBytes = targetMb * 1024 * 1024;
+        const selectedCount = Math.max(1, state.selectedPages.size);
+        const perPageBudget = Math.max(4096, (targetBytes - selectedCount * 2048) / selectedCount);
+
+        dom.autoFitBtn.disabled = true;
+        if (dom.autoFitStatus) {
+          dom.autoFitStatus.classList.remove('hidden');
+          dom.autoFitStatus.textContent = 'Calibrating DPI & quality to fit budget...';
+        }
+
+        // Candidate ladder ordered from highest visual fidelity to strongest compression
+        const candidates = [
+          { dpi: 240, quality: 85 },
+          { dpi: 200, quality: 80 },
+          { dpi: 150, quality: 75 },
+          { dpi: 150, quality: 60 },
+          { dpi: 120, quality: 65 },
+          { dpi: 110, quality: 55 },
+          { dpi: 96,  quality: 50 },
+          { dpi: 80,  quality: 45 },
+          { dpi: 72,  quality: 40 },
+          { dpi: 60,  quality: 30 },
+          { dpi: 50,  quality: 20 }
+        ];
+
+        try {
+          let chosen = candidates[candidates.length - 1];
+          for (const cand of candidates) {
+            const probe = await renderCompressedPage(
+              state.previewPage,
+              cand.dpi,
+              cand.quality,
+              state.colorMode,
+              state.bwThreshold
+            );
+            if (probe.byteLength <= perPageBudget) {
+              chosen = cand;
+              break;
+            }
+          }
+
+          state.dpi = chosen.dpi;
+          state.quality = chosen.quality;
+          if (dom.dpiSlider) dom.dpiSlider.value = chosen.dpi;
+          if (dom.dpiValue) dom.dpiValue.textContent = `${chosen.dpi} DPI`;
+          if (dom.qualitySlider) dom.qualitySlider.value = chosen.quality;
+          if (dom.qualityValue) dom.qualityValue.textContent = `${chosen.quality}%`;
+          applyPreset('custom');
+
+          if (dom.autoFitStatus) {
+            dom.autoFitStatus.textContent = `Tuned to ${chosen.dpi} DPI & ${chosen.quality}% quality for ~${targetMb} MB budget.`;
+          }
+        } catch (err) {
+          console.error('Auto-fit calibration failed:', err);
+          if (dom.autoFitStatus) {
+            dom.autoFitStatus.textContent = 'Could not calibrate automatically; adjust sliders manually.';
+          }
+        } finally {
+          dom.autoFitBtn.disabled = false;
+        }
+      });
+
+      dom.colorModeGroup?.addEventListener('click', (e) => {
+        const btn = e.target.closest('.color-btn');
+        if (!btn) return;
+        state.colorMode = btn.dataset.color;
+
+        document.querySelectorAll('.color-btn').forEach(b => {
+          const active = b.dataset.color === state.colorMode;
+          if (active) {
+            b.className =
+              'color-btn py-2 px-2.5 rounded-xl text-xs font-medium border-2 border-indigo-600 bg-indigo-50/50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-center transition-all';
+          } else {
+            b.className =
+              'color-btn py-2 px-2.5 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-300 text-center transition-all';
+          }
+        });
+
+        if (state.colorMode === 'bw') {
+          dom.bwThresholdContainer?.classList.remove('hidden');
+        } else {
+          dom.bwThresholdContainer?.classList.add('hidden');
+        }
+
+        schedulePreviewUpdate();
+      });
+
+      dom.thresholdSlider?.addEventListener('input', (e) => {
+        state.bwThreshold = parseInt(e.target.value, 10);
+        if (dom.thresholdValue) dom.thresholdValue.textContent = state.bwThreshold;
+        schedulePreviewUpdate();
+      });
+
+      // Page Range Mode Toggle
+      function setRangeMode(mode, triggerUpdate = true) {
+        state.rangeMode = mode;
+        if (mode === 'all') {
+          if (dom.rangeAllBtn) {
+            dom.rangeAllBtn.className =
+              'px-2.5 py-1 rounded-md font-medium bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition-all';
+          }
+          if (dom.rangeCustomBtn) {
+            dom.rangeCustomBtn.className =
+              'px-2.5 py-1 rounded-md font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all';
+          }
+          dom.customRangeInputWrap?.classList.add('hidden');
+          if (state.totalPages > 0) {
+            state.selectedPages = new Set(Array.from({ length: state.totalPages }, (_, i) => i + 1));
+            rebuildPageStrip();
+          }
+        } else {
+          if (dom.rangeCustomBtn) {
+            dom.rangeCustomBtn.className =
+              'px-2.5 py-1 rounded-md font-medium bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition-all';
+          }
+          if (dom.rangeAllBtn) {
+            dom.rangeAllBtn.className =
+              'px-2.5 py-1 rounded-md font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all';
+          }
+          dom.customRangeInputWrap?.classList.remove('hidden');
+        }
+        if (triggerUpdate) schedulePreviewUpdate();
+      }
+
+      dom.rangeAllBtn?.addEventListener('click', () => setRangeMode('all'));
+      dom.rangeCustomBtn?.addEventListener('click', () => {
+        setRangeMode('custom');
+        dom.pageRangeInput?.focus();
+      });
+
+      dom.pageRangeInput?.addEventListener('input', (e) => {
+        state.customRangeStr = e.target.value;
+        try {
+          const parsed = parsePageRange(state.customRangeStr, state.totalPages);
+          state.selectedPages = new Set(parsed);
+          rebuildPageStrip();
+        } catch (_) {
+          // Helper text in renderLivePreview will display validation message
+        }
+        schedulePreviewUpdate();
+      });
+
+      // =========================================================================
+      // Core Rendering & Pixel Processing Pipeline
+      // =========================================================================
+      async function renderCompressedPage(pageNumber, targetDpi, jpegQuality, colorMode, bwThreshold) {
+        const page = await state.pdfDoc.getPage(pageNumber);
+        const scale = targetDpi / 72;
+        const viewport = page.getViewport({ scale });
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
+        const ctx = canvas.getContext('2d', { willReadFrequently: colorMode !== 'rgb' });
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        await page.render({
+          canvasContext: ctx,
+          viewport
+        }).promise;
+
+        if (colorMode === 'grayscale' || colorMode === 'bw') {
+          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const data = imgData.data;
+          for (let i = 0; i < data.length; i += 4) {
+            const lum = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+            if (colorMode === 'bw') {
+              const val = lum >= bwThreshold ? 255 : 0;
+              data[i] = val;
+              data[i + 1] = val;
+              data[i + 2] = val;
+            } else {
+              data[i] = lum;
+              data[i + 1] = lum;
+              data[i + 2] = lum;
+            }
+          }
+          ctx.putImageData(imgData, 0, 0);
+        }
+
+        const q = Math.min(1, Math.max(0.1, jpegQuality / 100));
+        const dataUrl = canvas.toDataURL('image/jpeg', q);
+
+        const base64Part = dataUrl.split(',')[1] || '';
+        const byteLength = Math.round((base64Part.length * 3) / 4);
+
+        const origViewport = page.getViewport({ scale: 1 });
+
+        return {
+          dataUrl,
+          byteLength,
+          widthPt: origViewport.width,
+          heightPt: origViewport.height
+        };
+      }
+
+      async function renderOriginalReferencePage(pageNumber) {
+        const page = await state.pdfDoc.getPage(pageNumber);
+        const baseVp = page.getViewport({ scale: 1 });
+        const maxDim = Math.max(baseVp.width, baseVp.height);
+        const safeScale = Math.min(2.5, 1600 / maxDim);
+        const viewport = page.getViewport({ scale: Math.max(1.2, safeScale) });
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
+        const ctx = canvas.getContext('2d');
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        return canvas.toDataURL('image/png');
+      }
+
+      // =========================================================================
+      // Live Preview & Split Comparison
+      // =========================================================================
+      function schedulePreviewUpdate() {
+        if (!state.pdfDoc) return;
+        clearTimeout(state.previewDebounceTimer);
+        state.previewDebounceTimer = setTimeout(() => {
+          renderLivePreview();
+        }, 150);
+      }
+
+      async function renderLivePreview() {
+        if (!state.pdfDoc) return;
+        const token = ++state.previewRenderToken;
+        dom.previewRenderingSpinner?.classList.remove('hidden');
+
+        try {
+          const [origUrl, compResult] = await Promise.all([
+            renderOriginalReferencePage(state.previewPage),
+            renderCompressedPage(
+              state.previewPage,
+              state.dpi,
+              state.quality,
+              state.colorMode,
+              state.bwThreshold
+            )
+          ]);
+
+          if (token !== state.previewRenderToken) return;
+
+          state.lastPreviewByteLength = compResult.byteLength;
+          if (dom.originalPreviewImg) dom.originalPreviewImg.src = origUrl;
+          if (dom.compressedPreviewImg) dom.compressedPreviewImg.src = compResult.dataUrl;
+
+          const modeTag =
+            state.colorMode === 'bw'
+              ? ' • 1-Bit B&W'
+              : state.colorMode === 'grayscale'
+              ? ' • Gray'
+              : '';
+          if (dom.compressedBadgeLabel) {
+            dom.compressedBadgeLabel.textContent = `Compressed (${state.dpi} DPI, ${state.quality}%${modeTag})`;
+          }
+
+          if (dom.estPageSize) dom.estPageSize.textContent = formatBytes(compResult.byteLength);
+
+          let selectedPageCount = state.totalPages;
+          const rawRangeValue = dom.pageRangeInput ? dom.pageRangeInput.value : '';
+          try {
+            const parsed = parsePageRange(rawRangeValue, state.totalPages);
+            selectedPageCount = parsed.length;
+            if (dom.pageRangeHelper) {
+              dom.pageRangeHelper.textContent = `Selected ${selectedPageCount} of ${state.totalPages} pages.`;
+              dom.pageRangeHelper.className = 'text-[11px] text-slate-500 dark:text-slate-400 mt-1';
+            }
+          } catch (rangeErr) {
+            if (dom.pageRangeHelper) {
+              dom.pageRangeHelper.textContent = rangeErr.message;
+              dom.pageRangeHelper.className = 'text-[11px] text-rose-600 dark:text-rose-400 mt-1';
+            }
+          }
+
+          const estimatedTotalBytes = Math.round(compResult.byteLength * selectedPageCount + selectedPageCount * 2048);
+          if (dom.estTotalSize) dom.estTotalSize.textContent = `~${formatBytes(estimatedTotalBytes)}`;
+
+          if (state.originalBytes > 0 && dom.estSavingsTag) {
+            const diffPct = Math.round(((estimatedTotalBytes - state.originalBytes) / state.originalBytes) * 100);
+            if (diffPct < 0) {
+              dom.estSavingsTag.textContent = `(${diffPct}%)`;
+              dom.estSavingsTag.className = 'ml-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400';
+            } else {
+              dom.estSavingsTag.textContent = `(+${diffPct}%)`;
+              dom.estSavingsTag.className = 'ml-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400';
+            }
+          }
+        } catch (err) {
+          console.error('Preview render error:', err);
+        } finally {
+          if (token === state.previewRenderToken) {
+            dom.previewRenderingSpinner?.classList.add('hidden');
+          }
+        }
+      }
+
+      function updatePageNavButtons() {
+        if (dom.previewPageNum) dom.previewPageNum.textContent = state.previewPage;
+        if (dom.prevPageBtn) dom.prevPageBtn.disabled = state.previewPage <= 1;
+        if (dom.nextPageBtn) dom.nextPageBtn.disabled = state.previewPage >= state.totalPages;
+      }
+
+      dom.prevPageBtn?.addEventListener('click', () => {
+        if (state.previewPage > 1) {
+          state.previewPage--;
+          updatePageNavButtons();
+          rebuildPageStrip();
+          renderLivePreview();
+        }
+      });
+
+      dom.nextPageBtn?.addEventListener('click', () => {
+        if (state.previewPage < state.totalPages) {
+          state.previewPage++;
+          updatePageNavButtons();
+          rebuildPageStrip();
+          renderLivePreview();
+        }
+      });
+
+      // =========================================================================
+      // Zoom & Split-Slider Drag Logic (Mouse + Touch + Wheel + Keyboard)
+      // =========================================================================
+      function setZoomMode(mode) {
+        state.zoomMode = mode;
+        document.querySelectorAll('.zoom-btn').forEach(btn => {
+          const isMatch = String(btn.dataset.zoom) === String(mode);
+          btn.className = isMatch
+            ? 'zoom-btn px-2 py-1 rounded-lg font-medium bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition-all'
+            : 'zoom-btn px-2 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all';
+        });
+
+        if (!dom.comparisonStage || !dom.compressedPreviewImg) return;
+
+        if (mode === 'fit') {
+          dom.compressedPreviewImg.classList.add('max-w-full');
+          dom.comparisonStage.style.transform = 'scale(1)';
+          dom.comparisonStage.style.transformOrigin = 'center center';
+        } else {
+          const numericZoom = parseFloat(mode) || 1;
+          dom.compressedPreviewImg.classList.remove('max-w-full');
+          dom.comparisonStage.style.transform = `scale(${numericZoom})`;
+          dom.comparisonStage.style.transformOrigin = 'top left';
+        }
+      }
+
+      dom.zoomControlsGroup?.addEventListener('click', (e) => {
+        const btn = e.target.closest('.zoom-btn');
+        if (!btn) return;
+        setZoomMode(btn.dataset.zoom);
+      });
+
+      // Ctrl/Meta + Scroll Wheel Zoom on Comparison Viewport
+      dom.comparisonViewport?.addEventListener('wheel', (e) => {
+        if (!e.ctrlKey && !e.metaKey) return;
+        e.preventDefault();
+        const zoomLevels = ['fit', '1', '1.5', '2'];
+        const currIdx = Math.max(0, zoomLevels.indexOf(String(state.zoomMode)));
+        const nextIdx = e.deltaY < 0
+          ? Math.min(zoomLevels.length - 1, currIdx + 1)
+          : Math.max(0, currIdx - 1);
+        setZoomMode(zoomLevels[nextIdx]);
+      }, { passive: false });
+
+      function setSplitPosition(percent) {
+        const clamped = Math.max(0, Math.min(100, percent));
+        state.splitPercent = clamped;
+        if (dom.splitDivider) dom.splitDivider.style.left = `${clamped}%`;
+        if (dom.originalClipWrapper) dom.originalClipWrapper.style.clipPath = `inset(0 ${100 - clamped}% 0 0)`;
+        dom.splitHandle?.setAttribute('aria-valuenow', Math.round(clamped));
+      }
+
+      let isDraggingSplit = false;
+
+      function updateSplitFromClientX(clientX) {
+        if (!dom.comparisonStage) return;
+        const rect = dom.comparisonStage.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        const pct = ((clientX - rect.left) / rect.width) * 100;
+        setSplitPosition(pct);
+      }
+
+      dom.comparisonStage?.addEventListener('mousedown', (e) => {
+        isDraggingSplit = true;
+        updateSplitFromClientX(e.clientX);
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!isDraggingSplit) return;
+        updateSplitFromClientX(e.clientX);
+      });
+
+      window.addEventListener('mouseup', () => {
+        isDraggingSplit = false;
+      });
+
+      dom.comparisonStage?.addEventListener('touchstart', (e) => {
+        if (e.touches.length > 0) {
+          isDraggingSplit = true;
+          updateSplitFromClientX(e.touches[0].clientX);
+        }
+      }, { passive: true });
+
+      window.addEventListener('touchmove', (e) => {
+        if (!isDraggingSplit || e.touches.length === 0) return;
+        updateSplitFromClientX(e.touches[0].clientX);
+      }, { passive: true });
+
+      window.addEventListener('touchend', () => {
+        isDraggingSplit = false;
+      });
+
+      dom.splitHandle?.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setSplitPosition(state.splitPercent - 4);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setSplitPosition(state.splitPercent + 4);
+        }
+      });
+
+      // Global Keyboard Shortcuts when workspace is open & not typing in an input
+      window.addEventListener('keydown', (e) => {
+        if (!state.pdfDoc || dom.workspaceView?.classList.contains('hidden')) return;
+        const tag = document.activeElement?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+        if (e.key === 'ArrowLeft' && document.activeElement !== dom.splitHandle) {
+          if (state.previewPage > 1) {
+            state.previewPage--;
+            updatePageNavButtons();
+            rebuildPageStrip();
+            renderLivePreview();
+          }
+        } else if (e.key === 'ArrowRight' && document.activeElement !== dom.splitHandle) {
+          if (state.previewPage < state.totalPages) {
+            state.previewPage++;
+            updatePageNavButtons();
+            rebuildPageStrip();
+            renderLivePreview();
+          }
+        } else if (e.key === ' ') {
+          e.preventDefault();
+          setSplitPosition(state.splitPercent > 50 ? 15 : 85);
+        }
+      });
+
+      dom.centerSplitBtn?.addEventListener('click', () => {
+        setSplitPosition(50);
+        setZoomMode('fit');
+      });
+
+      // =========================================================================
+      // Full Batch Compression with Cancellation & ETA
+      // =========================================================================
+      dom.cancelCompressBtn?.addEventListener('click', () => {
+        if (state.isProcessing) {
+          state.cancelRequested = true;
+          if (dom.progressText) dom.progressText.textContent = 'Cancelling...';
+        }
+      });
+
+      dom.compressBtn?.addEventListener('click', async () => {
+        if (!state.pdfDoc || state.isProcessing) return;
+        hideToast();
+
+        let pagesToProcess;
+        const rawRangeValue = dom.pageRangeInput ? dom.pageRangeInput.value : '';
+        try {
+          pagesToProcess = parsePageRange(rawRangeValue, state.totalPages);
+        } catch (err) {
+          showToast('error', 'Invalid Page Range', err.message);
+          return;
+        }
+
+        state.isProcessing = true;
+        state.cancelRequested = false;
+        dom.compressBtn.disabled = true;
+        if (dom.resetFileBtn) dom.resetFileBtn.disabled = true;
+        if (dom.compressBtnLabel) dom.compressBtnLabel.textContent = 'Compressing...';
+        dom.cancelCompressBtn?.classList.remove('hidden');
+        dom.resultsCard?.classList.add('hidden');
+        dom.progressContainer?.classList.remove('hidden');
+        if (dom.progressBar) dom.progressBar.style.width = '0%';
+        if (dom.progressPercent) dom.progressPercent.textContent = '0%';
+        if (dom.progressEta) dom.progressEta.textContent = 'ETA: calculating...';
+
+        const startTime = performance.now();
+
+        try {
+          const { jsPDF } = window.jspdf;
+          let outPdf = null;
+
+          for (let idx = 0; idx < pagesToProcess.length; idx++) {
+            if (state.cancelRequested) {
+              throw new Error('CANCELLED_BY_USER');
+            }
+
+            const pageNum = pagesToProcess[idx];
+            if (dom.progressText) {
+              dom.progressText.textContent = `Processing page ${idx + 1} of ${pagesToProcess.length} (PDF p.${pageNum})...`;
+            }
+
+            const rendered = await renderCompressedPage(
+              pageNum,
+              state.dpi,
+              state.quality,
+              state.colorMode,
+              state.bwThreshold
+            );
+
+            const orientation = rendered.widthPt > rendered.heightPt ? 'landscape' : 'portrait';
+            const format = [rendered.widthPt, rendered.heightPt];
+
+            if (idx === 0) {
+              outPdf = new jsPDF({
+                orientation,
+                unit: 'pt',
+                format,
+                compress: true
+              });
+            } else {
+              outPdf.addPage(format, orientation);
+            }
+
+            outPdf.addImage(
+              rendered.dataUrl,
+              'JPEG',
+              0,
+              0,
+              rendered.widthPt,
+              rendered.heightPt,
+              undefined,
+              'FAST'
+            );
+
+            const completed = idx + 1;
+            const pct = Math.round((completed / pagesToProcess.length) * 100);
+            const elapsedSec = (performance.now() - startTime) / 1000;
+            const avgPerPage = elapsedSec / completed;
+            const remainingSec = Math.max(0, Math.round(avgPerPage * (pagesToProcess.length - completed)));
+
+            if (dom.progressBar) dom.progressBar.style.width = `${pct}%`;
+            if (dom.progressPercent) dom.progressPercent.textContent = `${pct}%`;
+            if (dom.progressEta) {
+              dom.progressEta.textContent = completed === pagesToProcess.length ? 'Done' : `ETA: ~${remainingSec}s`;
+            }
+
+            // Yield to browser paint loop so UI stays 60fps responsive
+            await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+          }
+
+          if (dom.progressText) dom.progressText.textContent = 'Finalizing PDF binary...';
+          const pdfBlob = outPdf.output('blob');
+          const compressedBytes = pdfBlob.size;
+
+          if (state.downloadUrl) {
+            URL.revokeObjectURL(state.downloadUrl);
+          }
+          state.downloadUrl = URL.createObjectURL(pdfBlob);
+
+          const diffPct = Math.round(((compressedBytes - state.originalBytes) / state.originalBytes) * 100);
+          if (dom.resultOriginalSize) dom.resultOriginalSize.textContent = formatBytes(state.originalBytes);
+          if (dom.resultCompressedSize) dom.resultCompressedSize.textContent = formatBytes(compressedBytes);
+
+          if (diffPct <= 0) {
+            if (dom.resultSavedBadge) {
+              dom.resultSavedBadge.textContent = `${diffPct}%`;
+              dom.resultSavedBadge.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-600 text-white';
+            }
+            dom.resultLargerNote?.classList.add('hidden');
+          } else {
+            if (dom.resultSavedBadge) {
+              dom.resultSavedBadge.textContent = `+${diffPct}%`;
+              dom.resultSavedBadge.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-600 text-white';
+            }
+            dom.resultLargerNote?.classList.remove('hidden');
+          }
+
+          const baseName = state.fileName.replace(/\.pdf$/i, '');
+          if (dom.downloadBtn) {
+            dom.downloadBtn.href = state.downloadUrl;
+            dom.downloadBtn.download = `${baseName}-compressed.pdf`;
+          }
+
+          dom.progressContainer?.classList.add('hidden');
+          dom.resultsCard?.classList.remove('hidden');
+        } catch (err) {
+          dom.progressContainer?.classList.add('hidden');
+          if (err && err.message === 'CANCELLED_BY_USER') {
+            showToast('info', 'Compression Cancelled', 'Batch processing was stopped before completion.');
+          } else {
+            console.error('Batch compression failed:', err);
+            showToast(
+              'error',
+              'Compression Failed',
+              err?.message || 'An unexpected error occurred while building the compressed PDF.'
+            );
+          }
+        } finally {
+          state.isProcessing = false;
+          state.cancelRequested = false;
+          dom.compressBtn.disabled = false;
+          if (dom.resetFileBtn) dom.resetFileBtn.disabled = false;
+          if (dom.compressBtnLabel) dom.compressBtnLabel.textContent = 'Compress PDF';
+          dom.cancelCompressBtn?.classList.add('hidden');
+        }
+      });
+    });
+  </script>
+</body>
+</html>
