@@ -1,0 +1,1363 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SliceStudio — High-Precision Image Segmenter</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- Font Awesome 6 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- JSZip & FileSaver -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        studio: {
+                            950: '#09090b',
+                            900: '#111114',
+                            850: '#16161a',
+                            800: '#1e1e24',
+                            700: '#2a2a32',
+                            accent: '#6366f1',
+                            accentHover: '#4f46e5',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Custom subtle scrollbars */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(120, 120, 135, 0.3);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(120, 120, 135, 0.5);
+        }
+
+        /* Checkered transparency background pattern */
+        .checkerboard {
+            background-color: #18181b;
+            background-image: 
+                linear-gradient(45deg, #27272a 25%, transparent 25%), 
+                linear-gradient(-45deg, #27272a 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #27272a 75%), 
+                linear-gradient(-45deg, transparent 75%, #27272a 75%);
+            background-size: 16px 16px;
+            background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+        }
+        html:not(.dark) .checkerboard {
+            background-color: #f4f4f5;
+            background-image: 
+                linear-gradient(45deg, #e4e4e7 25%, transparent 25%), 
+                linear-gradient(-45deg, #e4e4e7 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #e4e4e7 75%), 
+                linear-gradient(-45deg, transparent 75%, #e4e4e7 75%);
+        }
+
+        /* Smooth transitions */
+        .studio-transition {
+            transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        /* Hide number input arrows */
+        input[type="number"]::-webkit-inner-spin-button,
+        input[type="number"]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        input[type="number"] {
+            -moz-appearance: textfield;
+        }
+    </style>
+</head>
+<body class="bg-zinc-50 text-zinc-900 dark:bg-studio-950 dark:text-zinc-100 font-sans min-h-screen flex flex-col antialiased selection:bg-indigo-500 selection:text-white">
+
+    <!-- Top Navigation Bar -->
+    <header class="sticky top-0 z-30 border-b border-zinc-200 dark:border-zinc-800/80 bg-white/80 dark:bg-studio-900/80 backdrop-blur-md">
+        <div class="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-white shadow-lg shadow-indigo-500/20">
+                    <i class="fa-solid fa-scissors text-sm"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="font-bold text-base sm:text-lg tracking-tight">SliceStudio</h1>
+                        <span class="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 font-semibold">Pro</span>
+                    </div>
+                    <p class="text-xs text-zinc-500 dark:text-zinc-400 hidden sm:block">Precision Aspect Ratio & Grid Image Segmenter</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 sm:gap-3">
+                <!-- Quick Replace Image Button (visible when image loaded) -->
+                <button id="headerUploadBtn" class="hidden items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 studio-transition cursor-pointer">
+                    <i class="fa-solid fa-arrow-up-from-bracket text-indigo-500"></i>
+                    <span>New Image</span>
+                </button>
+
+                <!-- Sample Demo Image Button -->
+                <button id="loadSampleBtn" class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-700/80 bg-zinc-100/60 dark:bg-zinc-800/60 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 studio-transition cursor-pointer" title="Load a tall test graphic to try slicing immediately">
+                    <i class="fa-solid fa-wand-magic-sparkles text-indigo-500"></i>
+                    <span class="hidden md:inline">Try Sample</span>
+                </button>
+
+                <!-- Theme Toggle -->
+                <button id="themeToggleBtn" class="w-9 h-9 rounded-lg border border-zinc-200 dark:border-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 studio-transition cursor-pointer" aria-label="Toggle Theme">
+                    <i class="fa-solid fa-sun hidden dark:inline text-amber-400"></i>
+                    <i class="fa-solid fa-moon inline dark:hidden text-indigo-600"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace Layout -->
+    <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+        <!-- LEFT SIDEBAR: Controls & Configuration (4 cols on lg) -->
+        <aside class="lg:col-span-4 xl:col-span-4 space-y-5">
+
+            <!-- 1. Splitting Mode & Aspect Ratio Card -->
+            <section class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-studio-900 p-5 shadow-sm space-y-5">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-2">
+                        <i class="fa-solid fa-layer-group text-indigo-500"></i>
+                        1. Slicing Mode
+                    </h2>
+                    <span id="liveSliceBadge" class="text-xs font-mono px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
+                        0 slices
+                    </span>
+                </div>
+
+                <!-- Mode Selector Tabs -->
+                <div class="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-zinc-100 dark:bg-studio-950 border border-zinc-200/70 dark:border-zinc-800">
+                    <button type="button" data-mode="vertical" class="mode-tab active flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold studio-transition bg-white dark:bg-zinc-800 text-indigo-600 dark:text-white shadow-sm cursor-pointer">
+                        <i class="fa-solid fa-arrows-up-down"></i>
+                        <span>Vertical</span>
+                    </button>
+                    <button type="button" data-mode="horizontal" class="mode-tab flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-medium studio-transition text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 cursor-pointer">
+                        <i class="fa-solid fa-arrows-left-right"></i>
+                        <span>Horizontal</span>
+                    </button>
+                    <button type="button" data-mode="grid" class="mode-tab flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-medium studio-transition text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 cursor-pointer">
+                        <i class="fa-solid fa-table-cells"></i>
+                        <span>Grid</span>
+                    </button>
+                </div>
+
+                <!-- Aspect Ratio Controls (Shown for Vertical & Horizontal) -->
+                <div id="aspectRatioSection" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">Aspect Ratio Presets</label>
+                        <div class="grid grid-cols-3 gap-2">
+                            <button type="button" data-w="9" data-h="16" class="preset-btn active px-2.5 py-2 rounded-xl border border-indigo-500 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 text-xs font-medium text-left studio-transition cursor-pointer">
+                                <div class="font-mono font-bold">9:16</div>
+                                <div class="text-[10px] opacity-75 truncate">Story / Reels</div>
+                            </button>
+                            <button type="button" data-w="4" data-h="5" class="preset-btn px-2.5 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 text-xs font-medium text-left studio-transition cursor-pointer">
+                                <div class="font-mono font-bold">4:5</div>
+                                <div class="text-[10px] text-zinc-500 truncate">IG Portrait</div>
+                            </button>
+                            <button type="button" data-w="1" data-h="1" class="preset-btn px-2.5 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 text-xs font-medium text-left studio-transition cursor-pointer">
+                                <div class="font-mono font-bold">1:1</div>
+                                <div class="text-[10px] text-zinc-500 truncate">Square / Pano</div>
+                            </button>
+                            <button type="button" data-w="16" data-h="9" class="preset-btn px-2.5 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 text-xs font-medium text-left studio-transition cursor-pointer">
+                                <div class="font-mono font-bold">16:9</div>
+                                <div class="text-[10px] text-zinc-500 truncate">Widescreen</div>
+                            </button>
+                            <button type="button" data-w="3" data-h="4" class="preset-btn px-2.5 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 text-xs font-medium text-left studio-transition cursor-pointer">
+                                <div class="font-mono font-bold">3:4</div>
+                                <div class="text-[10px] text-zinc-500 truncate">Classic Print</div>
+                            </button>
+                            <button type="button" data-w="2" data-h="3" class="preset-btn px-2.5 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 text-xs font-medium text-left studio-transition cursor-pointer">
+                                <div class="font-mono font-bold">2:3</div>
+                                <div class="text-[10px] text-zinc-500 truncate">Webtoon / Pin</div>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Custom Ratio Inputs -->
+                    <div class="pt-1">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label class="text-xs font-medium text-zinc-500 dark:text-zinc-400">Custom Ratio (W : H)</label>
+                            <button type="button" id="swapRatioBtn" class="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer">
+                                <i class="fa-solid fa-right-left text-[10px]"></i> Swap
+                            </button>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <div class="relative flex-1">
+                                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400">W</span>
+                                <input type="number" id="ratioWidth" min="1" max="1000" value="9" class="w-full pl-8 pr-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-studio-950 font-mono text-sm font-semibold focus:outline-none focus:border-indigo-500">
+                            </div>
+                            <span class="font-mono font-bold text-zinc-400">:</span>
+                            <div class="relative flex-1">
+                                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400">H</span>
+                                <input type="number" id="ratioHeight" min="1" max="1000" value="16" class="w-full pl-8 pr-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-studio-950 font-mono text-sm font-semibold focus:outline-none focus:border-indigo-500">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Grid Controls (Shown only when mode === 'grid') -->
+                <div id="gridControlsSection" class="hidden space-y-4">
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label for="gridCols" class="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">Columns (Horizontal)</label>
+                            <input type="number" id="gridCols" min="1" max="50" value="3" class="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-studio-950 font-mono text-sm font-semibold focus:outline-none focus:border-indigo-500">
+                        </div>
+                        <div>
+                            <label for="gridRows" class="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">Rows (Vertical)</label>
+                            <input type="number" id="gridRows" min="1" max="50" value="3" class="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-studio-950 font-mono text-sm font-semibold focus:outline-none focus:border-indigo-500">
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap gap-1.5">
+                        <button type="button" data-cols="3" data-rows="1" class="grid-preset-btn px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs font-mono hover:border-indigo-500 cursor-pointer">3×1 Pano</button>
+                        <button type="button" data-cols="3" data-rows="3" class="grid-preset-btn px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs font-mono hover:border-indigo-500 cursor-pointer">3×3 IG Grid</button>
+                        <button type="button" data-cols="2" data-rows="2" class="grid-preset-btn px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs font-mono hover:border-indigo-500 cursor-pointer">2×2 Quad</button>
+                        <button type="button" data-cols="4" data-rows="4" class="grid-preset-btn px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs font-mono hover:border-indigo-500 cursor-pointer">4×4 Tiles</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. Remainder & Padding Handling Card -->
+            <section id="remainderSection" class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-studio-900 p-5 shadow-sm space-y-4">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-2">
+                        <i class="fa-solid fa-fill-drip text-indigo-500"></i>
+                        2. Remainder & Padding
+                    </h2>
+                    <span id="remainderStatusPill" class="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 hidden">
+                        Remainder detected
+                    </span>
+                </div>
+
+                <div>
+                    <label for="remainderMode" class="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">Incomplete Final Slice Behavior</label>
+                    <select id="remainderMode" class="w-full px-3 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-studio-950 text-xs font-medium focus:outline-none focus:border-indigo-500 cursor-pointer">
+                        <option value="dominant">Auto-Fill with Dominant Color</option>
+                        <option value="edge">Auto-Fill with Edge Average Color</option>
+                        <option value="custom">Fill with Custom Solid Color</option>
+                        <option value="transparent">Transparent Padding (PNG Alpha)</option>
+                        <option value="crop">Discard / Crop Incomplete Remainder</option>
+                        <option value="natural">Keep Natural Size (No Padding)</option>
+                    </select>
+                </div>
+
+                <!-- Color Swatch & Alignment Controls -->
+                <div id="paddingOptionsRow" class="grid grid-cols-2 gap-3 pt-1">
+                    <div id="colorPickerWrapper">
+                        <label class="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">Fill Color</label>
+                        <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-studio-950">
+                            <input type="color" id="fillColorPicker" value="#000000" class="w-6 h-6 rounded cursor-pointer border-0 bg-transparent p-0">
+                            <span id="fillColorHex" class="font-mono text-xs uppercase text-zinc-700 dark:text-zinc-300">#000000</span>
+                        </div>
+                    </div>
+                    <div id="alignmentWrapper">
+                        <label for="sliceAlign" class="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">Image Alignment</label>
+                        <select id="sliceAlign" class="w-full px-2.5 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-studio-950 text-xs font-medium focus:outline-none focus:border-indigo-500 cursor-pointer">
+                            <option value="start">Top / Left</option>
+                            <option value="center">Center</option>
+                            <option value="end">Bottom / Right</option>
+                        </select>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3. Export Format & Action Card -->
+            <section class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-studio-900 p-5 shadow-sm space-y-4">
+                <h2 class="text-sm font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-2">
+                    <i class="fa-solid fa-sliders text-indigo-500"></i>
+                    3. Output & Export
+                </h2>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label for="outputFormat" class="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">Format</label>
+                        <select id="outputFormat" class="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-studio-950 text-xs font-medium focus:outline-none focus:border-indigo-500 cursor-pointer">
+                            <option value="image/png">PNG (Lossless)</option>
+                            <option value="image/jpeg">JPEG (Compact)</option>
+                            <option value="image/webp">WebP (Modern)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="filePrefix" class="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">Filename Prefix</label>
+                        <input type="text" id="filePrefix" value="slice" placeholder="slice" class="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-studio-950 font-mono text-xs focus:outline-none focus:border-indigo-500">
+                    </div>
+                </div>
+
+                <!-- Quality Slider (Shown for JPEG & WebP) -->
+                <div id="qualityControlWrapper" class="hidden space-y-1.5">
+                    <div class="flex justify-between text-xs">
+                        <span class="text-zinc-500 dark:text-zinc-400">Compression Quality</span>
+                        <span id="qualityValueLabel" class="font-mono font-semibold text-indigo-500">92%</span>
+                    </div>
+                    <input type="range" id="qualitySlider" min="10" max="100" value="92" class="w-full accent-indigo-500 cursor-pointer">
+                </div>
+
+                <!-- Primary Action Buttons -->
+                <div class="pt-2 space-y-2.5">
+                    <button id="processBtn" disabled class="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-zinc-300 dark:disabled:bg-zinc-800 disabled:text-zinc-500 text-white font-semibold text-sm shadow-lg shadow-indigo-500/20 disabled:shadow-none flex items-center justify-center gap-2 studio-transition cursor-pointer disabled:cursor-not-allowed">
+                        <i class="fa-solid fa-scissors"></i>
+                        <span>Generate Segments</span>
+                    </button>
+
+                    <button id="downloadZipBtn" disabled class="w-full py-2.5 px-4 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-900 dark:bg-zinc-100 hover:bg-zinc-800 dark:hover:bg-white disabled:bg-transparent dark:disabled:bg-transparent disabled:border-zinc-200 dark:disabled:border-zinc-800 text-white dark:text-zinc-900 disabled:text-zinc-400 dark:disabled:text-zinc-600 font-semibold text-xs flex items-center justify-center gap-2 studio-transition cursor-pointer disabled:cursor-not-allowed">
+                        <i class="fa-solid fa-file-zipper"></i>
+                        <span>Download All (.ZIP)</span>
+                    </button>
+                </div>
+            </section>
+        </aside>
+
+        <!-- RIGHT WORKSPACE: Interactive Cut-Line Preview & Output Gallery (8 cols on lg) -->
+        <div class="lg:col-span-8 xl:col-span-8 space-y-6">
+
+            <!-- Interactive Canvas Preview Stage -->
+            <section class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-studio-900 shadow-sm overflow-hidden">
+                <!-- Preview Toolbar Header -->
+                <div class="px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3 bg-zinc-50/70 dark:bg-studio-850/60">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" id="stageStatusDot"></span>
+                        <h2 class="text-sm font-semibold">Interactive Cut-Line Preview</h2>
+                    </div>
+
+                    <!-- Live Image & Slice Specs Telemetry -->
+                    <div id="telemetryBar" class="hidden flex-wrap items-center gap-2 sm:gap-4 text-xs font-mono text-zinc-600 dark:text-zinc-400">
+                        <span title="Original Image Dimensions"><i class="fa-regular fa-image mr-1 text-indigo-500"></i><strong id="metaOriginalSize" class="text-zinc-900 dark:text-zinc-200">0×0</strong></span>
+                        <span class="text-zinc-300 dark:text-zinc-700">|</span>
+                        <span title="Target Segment Dimensions"><i class="fa-solid fa-crop-simple mr-1 text-indigo-500"></i><strong id="metaSegmentSize" class="text-zinc-900 dark:text-zinc-200">0×0</strong></span>
+                        <span class="text-zinc-300 dark:text-zinc-700">|</span>
+                        <span title="Total Segments"><i class="fa-solid fa-layer-group mr-1 text-indigo-500"></i><strong id="metaSliceCount" class="text-indigo-600 dark:text-indigo-400">0</strong></span>
+                    </div>
+
+                    <!-- Overlay Toggle -->
+                    <label id="overlayToggleLabel" class="hidden items-center gap-2 text-xs font-medium text-zinc-600 dark:text-zinc-300 cursor-pointer select-none">
+                        <input type="checkbox" id="showGuidesCheckbox" checked class="rounded accent-indigo-500 cursor-pointer">
+                        <span>Show Cut Guides</span>
+                    </label>
+                </div>
+
+                <!-- Dropzone & Canvas Container -->
+                <div id="dropZone" class="relative min-h-[360px] sm:min-h-[440px] flex flex-col items-center justify-center p-6 checkerboard transition-colors">
+                    <input type="file" id="imageInput" accept="image/*" class="hidden">
+
+                    <!-- Empty State Dropzone Prompt -->
+                    <div id="emptyDropPrompt" class="max-w-md w-full text-center p-8 rounded-2xl border-2 border-dashed border-zinc-300 dark:border-zinc-700 bg-white/90 dark:bg-studio-900/90 backdrop-blur-sm shadow-xl cursor-pointer hover:border-indigo-500 dark:hover:border-indigo-500 studio-transition">
+                        <div class="w-14 h-14 rounded-2xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center mx-auto mb-4 text-2xl">
+                            <i class="fa-solid fa-cloud-arrow-up"></i>
+                        </div>
+                        <h3 class="text-base font-bold mb-1">Drop your image here, or browse</h3>
+                        <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-4">
+                            Supports PNG, JPG, WebP, GIF • Paste directly with <kbd class="px-1.5 py-0.5 rounded bg-zinc-200 dark:bg-zinc-800 font-mono text-[10px]">Ctrl+V</kbd>
+                        </p>
+                        <span class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold shadow-md shadow-indigo-500/20">
+                            <i class="fa-solid fa-folder-open"></i> Select File
+                        </span>
+                    </div>
+
+                    <!-- Interactive Live Preview Canvas -->
+                    <div id="canvasWrapper" class="hidden w-full flex flex-col items-center justify-center">
+                        <canvas id="previewCanvas" class="max-w-full max-h-[620px] rounded-lg shadow-2xl border border-zinc-300/50 dark:border-zinc-700/60"></canvas>
+                        <div class="mt-3 flex flex-wrap items-center justify-center gap-4 text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
+                            <span id="fileNameDisplay" class="truncate max-w-[220px]">image.png</span>
+                            <span>•</span>
+                            <span id="fileSizeDisplay">0 KB</span>
+                            <span>•</span>
+                            <button type="button" id="changeImageInlineBtn" class="text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer">Replace image</button>
+                        </div>
+                    </div>
+
+                    <!-- Drag Over Active Overlay -->
+                    <div id="dragOverlay" class="hidden absolute inset-3 rounded-xl border-2 border-dashed border-indigo-500 bg-indigo-500/15 backdrop-blur-xs flex items-center justify-center pointer-events-none z-20">
+                        <div class="px-6 py-4 rounded-2xl bg-studio-900 text-white font-semibold text-sm shadow-2xl flex items-center gap-3">
+                            <i class="fa-solid fa-file-import text-indigo-400 text-lg"></i>
+                            <span>Release to load image</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Generated Segments Output Gallery -->
+            <section class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-studio-900 p-5 sm:p-6 shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+                    <div>
+                        <h2 class="text-base font-bold flex items-center gap-2">
+                            <i class="fa-solid fa-images text-indigo-500"></i>
+                            Generated Segments
+                            <span id="galleryCountBadge" class="text-xs font-mono px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">0</span>
+                        </h2>
+                        <p id="gallerySubtitle" class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                            Configure your aspect ratio and click "Generate Segments" to export slices.
+                        </p>
+                    </div>
+
+                    <button id="galleryDownloadZipBtn" class="hidden items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md shadow-indigo-500/20 studio-transition cursor-pointer">
+                        <i class="fa-solid fa-download"></i>
+                        <span>Download ZIP</span>
+                    </button>
+                </div>
+
+                <!-- Processing Spinner -->
+                <div id="processingSpinner" class="hidden py-12 text-center">
+                    <div class="w-10 h-10 border-4 border-indigo-500/20 border-t-indigo-500 rounded-full animate-spin mx-auto mb-3"></div>
+                    <p class="text-xs font-medium text-zinc-500 dark:text-zinc-400">Slicing image at full resolution...</p>
+                </div>
+
+                <!-- Empty Gallery Placeholder -->
+                <div id="emptyGalleryState" class="py-12 px-4 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-800 text-center">
+                    <i class="fa-solid fa-table-cells-large text-2xl text-zinc-300 dark:text-zinc-700 mb-2"></i>
+                    <p class="text-xs text-zinc-500 dark:text-zinc-400">Your sliced image segments will appear here ready for individual or bulk download.</p>
+                </div>
+
+                <!-- Responsive Segments Grid -->
+                <div id="segmentsGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4"></div>
+            </section>
+        </div>
+    </main>
+
+    <!-- Lightbox Modal for Inspecting Individual Segments -->
+    <div id="lightboxModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="relative max-w-4xl w-full bg-white dark:bg-studio-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div class="px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <span id="lightboxTitle" class="font-mono text-sm font-bold">Segment 01</span>
+                    <span id="lightboxDims" class="text-xs font-mono px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500">0 × 0 px</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="lightboxDownloadBtn" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+                        <i class="fa-solid fa-download"></i> Download
+                    </button>
+                    <button id="closeLightboxBtn" class="w-8 h-8 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center text-zinc-500 cursor-pointer">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="p-6 checkerboard flex-1 overflow-auto flex items-center justify-center">
+                <img id="lightboxImg" src="" alt="Segment Preview" class="max-w-full max-h-[70vh] rounded shadow-xl object-contain">
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- Application State ---
+            const state = {
+                image: null,
+                fileName: 'image.png',
+                fileSize: 0,
+                mode: 'vertical', // 'vertical' | 'horizontal' | 'grid'
+                ratioW: 9,
+                ratioH: 16,
+                gridCols: 3,
+                gridRows: 3,
+                remainderMode: 'dominant', // 'dominant' | 'edge' | 'custom' | 'transparent' | 'crop' | 'natural'
+                dominantHex: '#000000',
+                edgeHex: '#000000',
+                customHex: '#000000',
+                align: 'start', // 'start' | 'center' | 'end'
+                format: 'image/png',
+                quality: 0.92,
+                prefix: 'slice',
+                showGuides: true,
+                segments: [], // Array of { dataUrl, blob, filename, width, height, index }
+                activeLightboxIdx: null
+            };
+
+            // --- DOM References ---
+            const dom = {
+                themeToggleBtn: document.getElementById('themeToggleBtn'),
+                loadSampleBtn: document.getElementById('loadSampleBtn'),
+                headerUploadBtn: document.getElementById('headerUploadBtn'),
+                imageInput: document.getElementById('imageInput'),
+                dropZone: document.getElementById('dropZone'),
+                emptyDropPrompt: document.getElementById('emptyDropPrompt'),
+                dragOverlay: document.getElementById('dragOverlay'),
+                canvasWrapper: document.getElementById('canvasWrapper'),
+                previewCanvas: document.getElementById('previewCanvas'),
+                fileNameDisplay: document.getElementById('fileNameDisplay'),
+                fileSizeDisplay: document.getElementById('fileSizeDisplay'),
+                changeImageInlineBtn: document.getElementById('changeImageInlineBtn'),
+                telemetryBar: document.getElementById('telemetryBar'),
+                metaOriginalSize: document.getElementById('metaOriginalSize'),
+                metaSegmentSize: document.getElementById('metaSegmentSize'),
+                metaSliceCount: document.getElementById('metaSliceCount'),
+                liveSliceBadge: document.getElementById('liveSliceBadge'),
+                overlayToggleLabel: document.getElementById('overlayToggleLabel'),
+                showGuidesCheckbox: document.getElementById('showGuidesCheckbox'),
+                // Mode & Ratios
+                modeTabs: document.querySelectorAll('.mode-tab'),
+                aspectRatioSection: document.getElementById('aspectRatioSection'),
+                gridControlsSection: document.getElementById('gridControlsSection'),
+                presetBtns: document.querySelectorAll('.preset-btn'),
+                ratioWidth: document.getElementById('ratioWidth'),
+                ratioHeight: document.getElementById('ratioHeight'),
+                swapRatioBtn: document.getElementById('swapRatioBtn'),
+                gridCols: document.getElementById('gridCols'),
+                gridRows: document.getElementById('gridRows'),
+                gridPresetBtns: document.querySelectorAll('.grid-preset-btn'),
+                // Remainder & Padding
+                remainderSection: document.getElementById('remainderSection'),
+                remainderStatusPill: document.getElementById('remainderStatusPill'),
+                remainderMode: document.getElementById('remainderMode'),
+                paddingOptionsRow: document.getElementById('paddingOptionsRow'),
+                colorPickerWrapper: document.getElementById('colorPickerWrapper'),
+                alignmentWrapper: document.getElementById('alignmentWrapper'),
+                fillColorPicker: document.getElementById('fillColorPicker'),
+                fillColorHex: document.getElementById('fillColorHex'),
+                sliceAlign: document.getElementById('sliceAlign'),
+                // Output & Export
+                outputFormat: document.getElementById('outputFormat'),
+                filePrefix: document.getElementById('filePrefix'),
+                qualityControlWrapper: document.getElementById('qualityControlWrapper'),
+                qualitySlider: document.getElementById('qualitySlider'),
+                qualityValueLabel: document.getElementById('qualityValueLabel'),
+                processBtn: document.getElementById('processBtn'),
+                downloadZipBtn: document.getElementById('downloadZipBtn'),
+                // Gallery & Lightbox
+                galleryCountBadge: document.getElementById('galleryCountBadge'),
+                gallerySubtitle: document.getElementById('gallerySubtitle'),
+                galleryDownloadZipBtn: document.getElementById('galleryDownloadZipBtn'),
+                processingSpinner: document.getElementById('processingSpinner'),
+                emptyGalleryState: document.getElementById('emptyGalleryState'),
+                segmentsGrid: document.getElementById('segmentsGrid'),
+                lightboxModal: document.getElementById('lightboxModal'),
+                lightboxTitle: document.getElementById('lightboxTitle'),
+                lightboxDims: document.getElementById('lightboxDims'),
+                lightboxImg: document.getElementById('lightboxImg'),
+                lightboxDownloadBtn: document.getElementById('lightboxDownloadBtn'),
+                closeLightboxBtn: document.getElementById('closeLightboxBtn'),
+                toastContainer: document.getElementById('toastContainer')
+            };
+
+            // --- Helper: Toast Notifications ---
+            function showToast(message, type = 'success') {
+                const toast = document.createElement('div');
+                const colors = {
+                    success: 'bg-emerald-600 text-white border-emerald-500',
+                    error: 'bg-rose-600 text-white border-rose-500',
+                    info: 'bg-studio-800 text-white border-zinc-700'
+                };
+                const icons = {
+                    success: 'fa-circle-check',
+                    error: 'fa-circle-exclamation',
+                    info: 'fa-circle-info'
+                };
+                toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-xl text-xs font-medium transform translate-y-4 opacity-0 transition-all duration-300 ${colors[type] || colors.info}`;
+                toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info}"></i><span>${message}</span>`;
+                dom.toastContainer.appendChild(toast);
+
+                requestAnimationFrame(() => {
+                    toast.classList.remove('translate-y-4', 'opacity-0');
+                });
+
+                setTimeout(() => {
+                    toast.classList.add('translate-y-2', 'opacity-0');
+                    setTimeout(() => toast.remove(), 300);
+                }, 3200);
+            }
+
+            // --- Helper: Format Bytes ---
+            function formatBytes(bytes) {
+                if (!bytes) return '0 B';
+                const k = 1024;
+                const sizes = ['B', 'KB', 'MB', 'GB'];
+                const i = Math.floor(Math.log(bytes) / Math.log(k));
+                return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+            }
+
+            // --- Helper: RGB to Hex ---
+            function rgbToHex(r, g, b) {
+                return '#' + [r, g, b].map(x => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, '0')).join('');
+            }
+
+            // --- Theme Toggle ---
+            dom.themeToggleBtn.addEventListener('click', () => {
+                document.documentElement.classList.toggle('dark');
+                renderPreviewCanvas();
+            });
+
+            // --- Sample Graphic Generator (for instant testing) ---
+            dom.loadSampleBtn.addEventListener('click', () => {
+                const sampleCanvas = document.createElement('canvas');
+                sampleCanvas.width = 1080;
+                sampleCanvas.height = 3600;
+                const ctx = sampleCanvas.getContext('2d');
+
+                // Create rich multi-section infographic gradient
+                const grad = ctx.createLinearGradient(0, 0, 1080, 3600);
+                grad.addColorStop(0, '#1e1b4b');
+                grad.addColorStop(0.35, '#312e81');
+                grad.addColorStop(0.7, '#4c1d95');
+                grad.addColorStop(1, '#831843');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, 1080, 3600);
+
+                // Decorative geometric cards
+                for (let i = 0; i < 6; i++) {
+                    const y = 140 + i * 570;
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+                    ctx.beginPath();
+                    ctx.roundRect(80, y, 920, 480, 36);
+                    ctx.fill();
+
+                    ctx.fillStyle = '#a5b4fc';
+                    ctx.font = 'bold 42px Inter, sans-serif';
+                    ctx.fillText(`SECTION 0${i + 1}`, 140, y + 95);
+
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = 'bold 64px Inter, sans-serif';
+                    ctx.fillText(`Seamless Story Frame #${i + 1}`, 140, y + 185);
+
+                    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+                    ctx.font = '32px Inter, sans-serif';
+                    ctx.fillText('Auto-sliced at exact 9:16 aspect ratio with zero distortion.', 140, y + 255);
+                }
+
+                sampleCanvas.toBlob((blob) => {
+                    const url = URL.createObjectURL(blob);
+                    const img = new Image();
+                    img.onload = () => {
+                        handleLoadedImage(img, 'sample_infographic.png', blob.size);
+                        showToast('Loaded sample 1080×3600 graphic!');
+                    };
+                    img.src = url;
+                }, 'image/png');
+            });
+
+            // --- File Upload & Drag-and-Drop ---
+            const triggerFileSelect = () => dom.imageInput.click();
+            dom.emptyDropPrompt.addEventListener('click', triggerFileSelect);
+            dom.headerUploadBtn.addEventListener('click', triggerFileSelect);
+            dom.changeImageInlineBtn.addEventListener('click', triggerFileSelect);
+
+            dom.imageInput.addEventListener('change', (e) => {
+                if (e.target.files && e.target.files[0]) {
+                    loadImageFile(e.target.files[0]);
+                }
+            });
+
+            // Drag & Drop events
+            ['dragenter', 'dragover'].forEach(evtName => {
+                dom.dropZone.addEventListener(evtName, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dom.dragOverlay.classList.remove('hidden');
+                });
+            });
+
+            ['dragleave', 'drop'].forEach(evtName => {
+                dom.dropZone.addEventListener(evtName, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dom.dragOverlay.classList.add('hidden');
+                });
+            });
+
+            dom.dropZone.addEventListener('drop', (e) => {
+                const file = e.dataTransfer?.files?.[0];
+                if (file) loadImageFile(file);
+            });
+
+            // Paste from clipboard (Ctrl+V)
+            window.addEventListener('paste', (e) => {
+                const items = e.clipboardData?.items;
+                if (!items) return;
+                for (const item of items) {
+                    if (item.type.startsWith('image/')) {
+                        const file = item.getAsFile();
+                        if (file) {
+                            loadImageFile(file);
+                            showToast('Image pasted from clipboard!', 'info');
+                        }
+                        break;
+                    }
+                }
+            });
+
+            function loadImageFile(file) {
+                if (!file.type.startsWith('image/')) {
+                    showToast('Please select a valid image file (PNG, JPG, WebP).', 'error');
+                    return;
+                }
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        handleLoadedImage(img, file.name, file.size);
+                        showToast(`Loaded ${file.name}`);
+                    };
+                    img.onerror = () => showToast('Failed to decode image file.', 'error');
+                    img.src = event.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+
+            function handleLoadedImage(img, name, size) {
+                state.image = img;
+                state.fileName = name;
+                state.fileSize = size;
+
+                // Set default prefix based on filename
+                const baseName = name.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_');
+                if (baseName) {
+                    state.prefix = baseName;
+                    dom.filePrefix.value = baseName;
+                }
+
+                // Analyze dominant & edge colors
+                analyzeImageColors(img);
+
+                // Update UI visibility
+                dom.emptyDropPrompt.classList.add('hidden');
+                dom.canvasWrapper.classList.remove('hidden');
+                dom.headerUploadBtn.classList.remove('hidden');
+                dom.headerUploadBtn.classList.add('flex');
+                dom.telemetryBar.classList.remove('hidden');
+                dom.telemetryBar.classList.add('flex');
+                dom.overlayToggleLabel.classList.remove('hidden');
+                dom.overlayToggleLabel.classList.add('flex');
+                dom.processBtn.disabled = false;
+
+                dom.fileNameDisplay.textContent = name;
+                dom.fileSizeDisplay.textContent = formatBytes(size);
+                dom.metaOriginalSize.textContent = `${img.width}×${img.height}`;
+
+                // Reset previous generated segments
+                clearGeneratedSegments();
+                updateSlicingMetricsAndPreview();
+            }
+
+            // --- Color Analysis (Dominant & Bottom/Right Edge Average) ---
+            function analyzeImageColors(img) {
+                const c = document.createElement('canvas');
+                const ctx = c.getContext('2d');
+                c.width = 64;
+                c.height = 64;
+                ctx.drawImage(img, 0, 0, 64, 64);
+
+                const data = ctx.getImageData(0, 0, 64, 64).data;
+                let r = 0, g = 0, b = 0, count = 0;
+                for (let i = 0; i < data.length; i += 16) {
+                    if (data[i + 3] > 128) {
+                        r += data[i];
+                        g += data[i + 1];
+                        b += data[i + 2];
+                        count++;
+                    }
+                }
+                state.dominantHex = count > 0 ? rgbToHex(r / count, g / count, b / count) : '#000000';
+
+                // Sample bottom/right edges
+                let er = 0, eg = 0, eb = 0, eCount = 0;
+                for (let x = 0; x < 64; x++) {
+                    const idx = (63 * 64 + x) * 4;
+                    if (data[idx + 3] > 128) {
+                        er += data[idx];
+                        eg += data[idx + 1];
+                        eb += data[idx + 2];
+                        eCount++;
+                    }
+                }
+                state.edgeHex = eCount > 0 ? rgbToHex(er / eCount, eg / eCount, eb / eCount) : state.dominantHex;
+
+                syncColorPickerUI();
+            }
+
+            function getActiveFillColor() {
+                if (state.remainderMode === 'dominant') return state.dominantHex;
+                if (state.remainderMode === 'edge') return state.edgeHex;
+                if (state.remainderMode === 'custom') return state.customHex;
+                return null; // transparent
+            }
+
+            function syncColorPickerUI() {
+                const mode = state.remainderMode;
+                const needsColor = ['dominant', 'edge', 'custom'].includes(mode);
+                const needsAlign = ['dominant', 'edge', 'custom', 'transparent'].includes(mode);
+
+                dom.colorPickerWrapper.style.display = needsColor ? 'block' : 'none';
+                dom.alignmentWrapper.style.display = needsAlign ? 'block' : 'none';
+                dom.paddingOptionsRow.style.display = (needsColor || needsAlign) ? 'grid' : 'none';
+
+                if (needsColor) {
+                    const activeHex = getActiveFillColor();
+                    dom.fillColorPicker.value = activeHex;
+                    dom.fillColorHex.textContent = activeHex;
+                }
+            }
+
+            // --- Compute Slice Geometry ---
+            function computeSlicePlan() {
+                if (!state.image) return null;
+                const imgW = state.image.width;
+                const imgH = state.image.height;
+                const slices = [];
+                let segW = imgW;
+                let segH = imgH;
+                let hasRemainder = false;
+
+                if (state.mode === 'vertical') {
+                    const rW = Math.max(1, state.ratioW);
+                    const rH = Math.max(1, state.ratioH);
+                    segW = imgW;
+                    segH = Math.max(1, Math.round(imgW * (rH / rW)));
+
+                    const fullCount = Math.floor(imgH / segH);
+                    const remainderH = imgH % segH;
+                    hasRemainder = remainderH > 0;
+
+                    for (let i = 0; i < fullCount; i++) {
+                        slices.push({
+                            sx: 0, sy: i * segH, sw: segW, sh: segH,
+                            outW: segW, outH: segH, isRemainder: false
+                        });
+                    }
+
+                    if (hasRemainder && state.remainderMode !== 'crop') {
+                        const outH = state.remainderMode === 'natural' ? remainderH : segH;
+                        slices.push({
+                            sx: 0, sy: fullCount * segH, sw: segW, sh: remainderH,
+                            outW: segW, outH: outH, isRemainder: true
+                        });
+                    }
+                } else if (state.mode === 'horizontal') {
+                    const rW = Math.max(1, state.ratioW);
+                    const rH = Math.max(1, state.ratioH);
+                    segH = imgH;
+                    segW = Math.max(1, Math.round(imgH * (rW / rH)));
+
+                    const fullCount = Math.floor(imgW / segW);
+                    const remainderW = imgW % segW;
+                    hasRemainder = remainderW > 0;
+
+                    for (let i = 0; i < fullCount; i++) {
+                        slices.push({
+                            sx: i * segW, sy: 0, sw: segW, sh: segH,
+                            outW: segW, outH: segH, isRemainder: false
+                        });
+                    }
+
+                    if (hasRemainder && state.remainderMode !== 'crop') {
+                        const outW = state.remainderMode === 'natural' ? remainderW : segW;
+                        slices.push({
+                            sx: fullCount * segW, sy: 0, sw: remainderW, sh: segH,
+                            outW: outW, outH: segH, isRemainder: true
+                        });
+                    }
+                } else if (state.mode === 'grid') {
+                    const cols = Math.max(1, state.gridCols);
+                    const rows = Math.max(1, state.gridRows);
+                    segW = Math.floor(imgW / cols);
+                    segH = Math.floor(imgH / rows);
+
+                    for (let r = 0; r < rows; r++) {
+                        for (let c = 0; c < cols; c++) {
+                            const sw = (c === cols - 1) ? (imgW - c * segW) : segW;
+                            const sh = (r === rows - 1) ? (imgH - r * segH) : segH;
+                            slices.push({
+                                sx: c * segW, sy: r * segH, sw, sh,
+                                outW: sw, outH: sh, isRemainder: false
+                            });
+                        }
+                    }
+                }
+
+                return { slices, segW, segH, hasRemainder };
+            }
+
+            // --- Render Live Interactive Cut-Line Preview Canvas ---
+            function renderPreviewCanvas() {
+                if (!state.image) return;
+                const plan = computeSlicePlan();
+                if (!plan) return;
+
+                const canvas = dom.previewCanvas;
+                const ctx = canvas.getContext('2d');
+                const img = state.image;
+
+                // Scale canvas resolution reasonably for crisp display without lag
+                const maxDim = 1400;
+                const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+                canvas.width = Math.round(img.width * scale);
+                canvas.height = Math.round(img.height * scale);
+
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+                if (!state.showGuides) return;
+
+                // Shade cropped remainder zone if remainderMode === 'crop'
+                if (plan.hasRemainder && state.remainderMode === 'crop') {
+                    ctx.fillStyle = 'rgba(239, 68, 68, 0.45)';
+                    if (state.mode === 'vertical') {
+                        const usedH = plan.slices.length * plan.segH * scale;
+                        ctx.fillRect(0, usedH, canvas.width, canvas.height - usedH);
+                    } else if (state.mode === 'horizontal') {
+                        const usedW = plan.slices.length * plan.segW * scale;
+                        ctx.fillRect(usedW, 0, canvas.width - usedW, canvas.height);
+                    }
+                }
+
+                // Draw each slice boundary & index badge
+                plan.slices.forEach((s, idx) => {
+                    const x = s.sx * scale;
+                    const y = s.sy * scale;
+                    const w = s.sw * scale;
+                    const h = s.sh * scale;
+
+                    // Subtle tint on remainder slice
+                    if (s.isRemainder) {
+                        ctx.fillStyle = 'rgba(245, 158, 11, 0.16)';
+                        ctx.fillRect(x, y, w, h);
+                    }
+
+                    // Crisp high-contrast dashed border (dual stroke for visibility on light & dark images)
+                    ctx.save();
+                    ctx.lineWidth = 2;
+                    ctx.strokeStyle = 'rgba(0, 0, 0, 0.75)';
+                    ctx.strokeRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
+
+                    ctx.setLineDash([8, 6]);
+                    ctx.strokeStyle = s.isRemainder ? '#fbbf24' : '#818cf8';
+                    ctx.strokeRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
+                    ctx.restore();
+
+                    // Draw numbered pill badge in top-left of each segment
+                    if (w > 32 && h > 24) {
+                        const label = s.isRemainder ? `#${idx + 1} (Pad)` : `#${idx + 1}`;
+                        ctx.font = '600 12px "JetBrains Mono", monospace';
+                        const textMetrics = ctx.measureText(label);
+                        const padX = 8;
+                        const badgeW = textMetrics.width + padX * 2;
+                        const badgeH = 22;
+                        const bx = x + 8;
+                        const by = y + 8;
+
+                        ctx.fillStyle = s.isRemainder ? 'rgba(180, 83, 9, 0.92)' : 'rgba(17, 17, 20, 0.86)';
+                        ctx.beginPath();
+                        ctx.roundRect(bx, by, badgeW, badgeH, 6);
+                        ctx.fill();
+
+                        ctx.fillStyle = '#ffffff';
+                        ctx.textBaseline = 'middle';
+                        ctx.fillText(label, bx + padX, by + badgeH / 2 + 0.5);
+                    }
+                });
+            }
+
+            function updateSlicingMetricsAndPreview() {
+                const plan = computeSlicePlan();
+                if (!plan) return;
+
+                dom.metaSegmentSize.textContent = `${plan.segW}×${plan.segH}`;
+                dom.metaSliceCount.textContent = `${plan.slices.length} slices`;
+                dom.liveSliceBadge.textContent = `${plan.slices.length} slice${plan.slices.length === 1 ? '' : 's'}`;
+
+                if (plan.hasRemainder && state.mode !== 'grid') {
+                    dom.remainderStatusPill.classList.remove('hidden');
+                } else {
+                    dom.remainderStatusPill.classList.add('hidden');
+                }
+
+                // Hide remainder section when in Grid mode since grid divides evenly
+                dom.remainderSection.style.opacity = state.mode === 'grid' ? '0.45' : '1';
+                dom.remainderSection.style.pointerEvents = state.mode === 'grid' ? 'none' : 'auto';
+
+                renderPreviewCanvas();
+            }
+
+            // --- Event Listeners for Controls ---
+            dom.modeTabs.forEach(tab => {
+                tab.addEventListener('click', () => {
+                    dom.modeTabs.forEach(t => {
+                        t.classList.remove('active', 'bg-white', 'dark:bg-zinc-800', 'text-indigo-600', 'dark:text-white', 'shadow-sm', 'font-semibold');
+                        t.classList.add('text-zinc-600', 'dark:text-zinc-400', 'font-medium');
+                    });
+                    tab.classList.add('active', 'bg-white', 'dark:bg-zinc-800', 'text-indigo-600', 'dark:text-white', 'shadow-sm', 'font-semibold');
+                    tab.classList.remove('text-zinc-600', 'dark:text-zinc-400', 'font-medium');
+
+                    state.mode = tab.dataset.mode;
+                    if (state.mode === 'grid') {
+                        dom.aspectRatioSection.classList.add('hidden');
+                        dom.gridControlsSection.classList.remove('hidden');
+                    } else {
+                        dom.aspectRatioSection.classList.remove('hidden');
+                        dom.gridControlsSection.classList.add('hidden');
+                    }
+                    updateSlicingMetricsAndPreview();
+                });
+            });
+
+            dom.presetBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    dom.presetBtns.forEach(b => {
+                        b.classList.remove('active', 'border-indigo-500', 'bg-indigo-500/10', 'text-indigo-600', 'dark:text-indigo-400');
+                        b.classList.add('border-zinc-200', 'dark:border-zinc-800');
+                    });
+                    btn.classList.add('active', 'border-indigo-500', 'bg-indigo-500/10', 'text-indigo-600', 'dark:text-indigo-400');
+                    btn.classList.remove('border-zinc-200', 'dark:border-zinc-800');
+
+                    state.ratioW = parseInt(btn.dataset.w, 10);
+                    state.ratioH = parseInt(btn.dataset.h, 10);
+                    dom.ratioWidth.value = state.ratioW;
+                    dom.ratioHeight.value = state.ratioH;
+                    updateSlicingMetricsAndPreview();
+                });
+            });
+
+            dom.ratioWidth.addEventListener('input', () => {
+                state.ratioW = Math.max(1, parseInt(dom.ratioWidth.value, 10) || 1);
+                clearActiveRatioPresets();
+                updateSlicingMetricsAndPreview();
+            });
+
+            dom.ratioHeight.addEventListener('input', () => {
+                state.ratioH = Math.max(1, parseInt(dom.ratioHeight.value, 10) || 1);
+                clearActiveRatioPresets();
+                updateSlicingMetricsAndPreview();
+            });
+
+            dom.swapRatioBtn.addEventListener('click', () => {
+                [state.ratioW, state.ratioH] = [state.ratioH, state.ratioW];
+                dom.ratioWidth.value = state.ratioW;
+                dom.ratioHeight.value = state.ratioH;
+                clearActiveRatioPresets();
+                updateSlicingMetricsAndPreview();
+            });
+
+            function clearActiveRatioPresets() {
+                dom.presetBtns.forEach(b => {
+                    b.classList.remove('active', 'border-indigo-500', 'bg-indigo-500/10', 'text-indigo-600', 'dark:text-indigo-400');
+                    b.classList.add('border-zinc-200', 'dark:border-zinc-800');
+                });
+            }
+
+            dom.gridCols.addEventListener('input', () => {
+                state.gridCols = Math.max(1, Math.min(50, parseInt(dom.gridCols.value, 10) || 1));
+                updateSlicingMetricsAndPreview();
+            });
+
+            dom.gridRows.addEventListener('input', () => {
+                state.gridRows = Math.max(1, Math.min(50, parseInt(dom.gridRows.value, 10) || 1));
+                updateSlicingMetricsAndPreview();
+            });
+
+            dom.gridPresetBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.gridCols = parseInt(btn.dataset.cols, 10);
+                    state.gridRows = parseInt(btn.dataset.rows, 10);
+                    dom.gridCols.value = state.gridCols;
+                    dom.gridRows.value = state.gridRows;
+                    updateSlicingMetricsAndPreview();
+                });
+            });
+
+            dom.remainderMode.addEventListener('change', () => {
+                state.remainderMode = dom.remainderMode.value;
+                syncColorPickerUI();
+                updateSlicingMetricsAndPreview();
+            });
+
+            dom.fillColorPicker.addEventListener('input', () => {
+                state.remainderMode = 'custom';
+                dom.remainderMode.value = 'custom';
+                state.customHex = dom.fillColorPicker.value;
+                dom.fillColorHex.textContent = state.customHex;
+            });
+
+            dom.sliceAlign.addEventListener('change', () => {
+                state.align = dom.sliceAlign.value;
+            });
+
+            dom.outputFormat.addEventListener('change', () => {
+                state.format = dom.outputFormat.value;
+                if (state.format === 'image/png') {
+                    dom.qualityControlWrapper.classList.add('hidden');
+                } else {
+                    dom.qualityControlWrapper.classList.remove('hidden');
+                }
+            });
+
+            dom.qualitySlider.addEventListener('input', () => {
+                const val = parseInt(dom.qualitySlider.value, 10);
+                state.quality = val / 100;
+                dom.qualityValueLabel.textContent = `${val}%`;
+            });
+
+            dom.filePrefix.addEventListener('input', () => {
+                state.prefix = dom.filePrefix.value.trim() || 'slice';
+            });
+
+            dom.showGuidesCheckbox.addEventListener('change', () => {
+                state.showGuides = dom.showGuidesCheckbox.checked;
+                renderPreviewCanvas();
+            });
+
+            // --- Core Full-Resolution Image Slicing Engine ---
+            function clearGeneratedSegments() {
+                state.segments.forEach(s => {
+                    if (s.objectUrl) URL.revokeObjectURL(s.objectUrl);
+                });
+                state.segments = [];
+                dom.segmentsGrid.innerHTML = '';
+                dom.emptyGalleryState.classList.remove('hidden');
+                dom.galleryCountBadge.textContent = '0';
+                dom.downloadZipBtn.disabled = true;
+                dom.galleryDownloadZipBtn.classList.add('hidden');
+                dom.galleryDownloadZipBtn.classList.remove('flex');
+            }
+
+            dom.processBtn.addEventListener('click', async () => {
+                if (!state.image) return;
+                const plan = computeSlicePlan();
+                if (!plan || plan.slices.length === 0) {
+                    showToast('No segments to generate with current settings.', 'error');
+                    return;
+                }
+
+                clearGeneratedSegments();
+                dom.emptyGalleryState.classList.add('hidden');
+                dom.processingSpinner.classList.remove('hidden');
+                dom.processBtn.disabled = true;
+
+                // Allow UI spinner to paint before heavy synchronous canvas draws
+                await new Promise(r => setTimeout(r, 40));
+
+                try {
+                    const extMap = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+                    const ext = extMap[state.format] || 'png';
+                    const padDigits = Math.max(2, String(plan.slices.length).length);
+                    const fillHex = getActiveFillColor();
+
+                    const workCanvas = document.createElement('canvas');
+                    const ctx = workCanvas.getContext('2d');
+
+                    for (let i = 0; i < plan.slices.length; i++) {
+                        const s = plan.slices[i];
+                        workCanvas.width = s.outW;
+                        workCanvas.height = s.outH;
+                        ctx.clearRect(0, 0, s.outW, s.outH);
+
+                        // Fill background if JPEG (no alpha) or if remainder padding requires solid color
+                        if (state.format === 'image/jpeg' && !fillHex) {
+                            ctx.fillStyle = '#ffffff';
+                            ctx.fillRect(0, 0, s.outW, s.outH);
+                        } else if (s.isRemainder && fillHex) {
+                            ctx.fillStyle = fillHex;
+                            ctx.fillRect(0, 0, s.outW, s.outH);
+                        }
+
+                        // Compute destination offset based on alignment
+                        let dx = 0;
+                        let dy = 0;
+                        if (s.isRemainder) {
+                            if (state.align === 'center') {
+                                dx = Math.floor((s.outW - s.sw) / 2);
+                                dy = Math.floor((s.outH - s.sh) / 2);
+                            } else if (state.align === 'end') {
+                                dx = s.outW - s.sw;
+                                dy = s.outH - s.sh;
+                            }
+                        }
+
+                        ctx.drawImage(
+                            state.image,
+                            s.sx, s.sy, s.sw, s.sh,
+                            dx, dy, s.sw, s.sh
+                        );
+
+                        const blob = await new Promise(resolve => workCanvas.toBlob(resolve, state.format, state.quality));
+                        const objectUrl = URL.createObjectURL(blob);
+                        const numStr = String(i + 1).padStart(padDigits, '0');
+                        const filename = `${state.prefix}_${numStr}.${ext}`;
+
+                        state.segments.push({
+                            index: i + 1,
+                            blob,
+                            objectUrl,
+                            filename,
+                            width: s.outW,
+                            height: s.outH,
+                            isRemainder: s.isRemainder
+                        });
+                    }
+
+                    renderSegmentsGallery();
+                    showToast(`Generated ${state.segments.length} segment${state.segments.length === 1 ? '' : 's'}!`);
+                } catch (err) {
+                    console.error(err);
+                    showToast('Error while slicing image.', 'error');
+                } finally {
+                    dom.processingSpinner.classList.add('hidden');
+                    dom.processBtn.disabled = false;
+                }
+            });
+
+            function renderSegmentsGallery() {
+                dom.segmentsGrid.innerHTML = '';
+                dom.galleryCountBadge.textContent = String(state.segments.length);
+                dom.gallerySubtitle.textContent = `${state.segments.length} ready for export • Click any card to inspect or download`;
+
+                if (state.segments.length > 0) {
+                    dom.downloadZipBtn.disabled = false;
+                    dom.galleryDownloadZipBtn.classList.remove('hidden');
+                    dom.galleryDownloadZipBtn.classList.add('flex');
+                }
+
+                state.segments.forEach((seg, idx) => {
+                    const card = document.createElement('div');
+                    card.className = 'group rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-studio-950 overflow-hidden flex flex-col hover:border-indigo-500/60 studio-transition shadow-xs';
+
+                    card.innerHTML = `
+                        <div class="relative aspect-[3/4] checkerboard overflow-hidden flex items-center justify-center p-2 cursor-pointer inspect-trigger">
+                            <img src="${seg.objectUrl}" alt="${seg.filename}" class="max-w-full max-h-full object-contain rounded shadow-sm group-hover:scale-[1.02] studio-transition">
+                            <span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/75 text-white font-mono text-[11px] font-semibold backdrop-blur-xs">
+                                #${String(seg.index).padStart(2, '0')}
+                            </span>
+                            ${seg.isRemainder ? `<span class="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-amber-500/90 text-white font-mono text-[10px] font-semibold">Padded</span>` : ''}
+                            <div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 studio-transition flex items-center justify-center">
+                                <span class="px-3 py-1.5 rounded-lg bg-white/95 text-zinc-900 text-xs font-semibold shadow-lg flex items-center gap-1.5">
+                                    <i class="fa-solid fa-magnifying-glass-plus text-indigo-600"></i> Inspect
+                                </span>
+                            </div>
+                        </div>
+                        <div class="p-3 border-t border-zinc-200 dark:border-zinc-800/80 flex items-center justify-between gap-2 bg-white dark:bg-studio-900">
+                            <div class="min-w-0">
+                                <div class="font-mono text-xs font-semibold truncate" title="${seg.filename}">${seg.filename}</div>
+                                <div class="font-mono text-[10px] text-zinc-500 dark:text-zinc-400">${seg.width}×${seg.height} • ${formatBytes(seg.blob.size)}</div>
+                            </div>
+                            <button type="button" class="single-dl-btn w-8 h-8 rounded-lg bg-zinc-100 dark:bg-zinc-800 hover:bg-indigo-600 hover:text-white dark:hover:bg-indigo-600 text-zinc-600 dark:text-zinc-300 flex items-center justify-center shrink-0 studio-transition cursor-pointer" title="Download ${seg.filename}">
+                                <i class="fa-solid fa-download text-xs"></i>
+                            </button>
+                        </div>
+                    `;
+
+                    card.querySelector('.inspect-trigger').addEventListener('click', () => openLightbox(idx));
+                    card.querySelector('.single-dl-btn').addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        downloadSingleSegment(seg);
+                    });
+
+                    dom.segmentsGrid.appendChild(card);
+                });
+            }
+
+            function downloadSingleSegment(seg) {
+                if (typeof saveAs === 'function') {
+                    saveAs(seg.blob, seg.filename);
+                } else {
+                    const a = document.createElement('a');
+                    a.href = seg.objectUrl;
+                    a.download = seg.filename;
+                    a.click();
+                }
+                showToast(`Downloaded ${seg.filename}`, 'info');
+            }
+
+            // --- Bulk ZIP Download ---
+            async function downloadAllAsZip() {
+                if (state.segments.length === 0) return;
+                if (typeof JSZip === 'undefined') {
+                    showToast('JSZip library failed to load. Please download slices individually.', 'error');
+                    return;
+                }
+
+                const zip = new JSZip();
+                state.segments.forEach(seg => {
+                    zip.file(seg.filename, seg.blob);
+                });
+
+                const zipName = `${state.prefix}_segments_${state.segments.length}x.zip`;
+                showToast('Bundling ZIP archive...', 'info');
+
+                try {
+                    const content = await zip.generateAsync({ type: 'blob' });
+                    if (typeof saveAs === 'function') {
+                        saveAs(content, zipName);
+                    } else {
+                        const url = URL.createObjectURL(content);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = zipName;
+                        a.click();
+                        setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    }
+                    showToast(`Downloaded ${zipName}`);
+                } catch (err) {
+                    console.error(err);
+                    showToast('Failed to generate ZIP archive.', 'error');
+                }
+            }
+
+            dom.downloadZipBtn.addEventListener('click', downloadAllAsZip);
+            dom.galleryDownloadZipBtn.addEventListener('click', downloadAllAsZip);
+
+            // --- Lightbox Modal ---
+            function openLightbox(idx) {
+                const seg = state.segments[idx];
+                if (!seg) return;
+                state.activeLightboxIdx = idx;
+                dom.lightboxTitle.textContent = seg.filename;
+                dom.lightboxDims.textContent = `${seg.width} × ${seg.height} px • ${formatBytes(seg.blob.size)}`;
+                dom.lightboxImg.src = seg.objectUrl;
+                dom.lightboxModal.classList.remove('hidden');
+            }
+
+            function closeLightbox() {
+                dom.lightboxModal.classList.add('hidden');
+                state.activeLightboxIdx = null;
+            }
+
+            dom.closeLightboxBtn.addEventListener('click', closeLightbox);
+            dom.lightboxModal.addEventListener('click', (e) => {
+                if (e.target === dom.lightboxModal) closeLightbox();
+            });
+            dom.lightboxDownloadBtn.addEventListener('click', () => {
+                if (state.activeLightboxIdx !== null) {
+                    downloadSingleSegment(state.segments[state.activeLightboxIdx]);
+                }
+            });
+            window.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && !dom.lightboxModal.classList.contains('hidden')) {
+                    closeLightbox();
+                }
+            });
+
+            // Initialize default UI state
+            syncColorPickerUI();
+        });
+    </script>
+</body>
+</html>
