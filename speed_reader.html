@@ -1,0 +1,2345 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LEXIS // RSVP Speed-Reader & Focus Line Pacer</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Curated Google Fonts: JetBrains Mono (Default), Fira Code, IBM Plex Mono, Space Mono, Inter, Atkinson Hyperlegible, Literata, Lora -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Fira+Code:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700;800&family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Lora:wght@400;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+  <!-- OpenDyslexic via jsDelivr CDN with graceful fallback -->
+  <link href="https://cdn.jsdelivr.net/npm/open-dyslexic@1.0.3/open-dyslexic-regular.min.css" rel="stylesheet" />
+  <!-- Optional PDF.js & Mammoth.js (.docx) via CDN with graceful offline fallback -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js" defer></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            obsidian: {
+              950: '#08080a',
+              900: '#111114',
+              850: '#16161a',
+              800: '#1e1e24',
+              700: '#2a2a32',
+            },
+            gold: {
+              400: '#facc15',
+              500: '#eab308',
+              600: '#ca8a04',
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+            mono: ['"JetBrains Mono"', '"Fira Code"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --obsidian-bg: #08080a;
+      --obsidian-surface: #111114;
+      --obsidian-border: #222228;
+      --gold-accent: #facc15;
+      --gold-dim: rgba(250, 204, 21, 0.14);
+      --reader-font: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --pacer-dim-opacity: 0.22;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      background-color: var(--obsidian-bg);
+      color: #f4f4f6;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .reader-font-target {
+      font-family: var(--reader-font);
+    }
+
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #08080a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #27272f;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3f3f4a;
+    }
+
+    /* Custom range slider */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: 9999px;
+      background: #27272f;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--gold-accent);
+      margin-top: -5px;
+      box-shadow: 0 0 10px rgba(250, 204, 21, 0.45);
+      transition: transform 0.12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+    }
+
+    /* Rock-Solid 3-Column CSS Grid ORP Stage (1fr auto 1fr)
+       The center 'auto' column sits at the exact 50% midpoint of the stage,
+       mathematically aligned with the top and bottom vertical reticle ticks
+       regardless of font family, webfont loading timing, size, or letter-spacing. */
+    .orp-viewport {
+      position: relative;
+      width: 100%;
+      overflow: hidden;
+      user-select: none;
+      --reader-ls: 0em;
+    }
+
+    .orp-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: baseline;
+      width: 100%;
+      white-space: pre;
+      letter-spacing: var(--reader-ls);
+    }
+
+    .orp-left {
+      color: #e4e4e7;
+      text-align: right;
+      justify-self: end;
+      overflow: visible;
+    }
+
+    .orp-pivot {
+      color: var(--gold-accent);
+      font-weight: 800;
+      text-align: center;
+      justify-self: center;
+      text-shadow: 0 0 22px rgba(250, 204, 21, 0.35);
+      position: relative;
+      /* Compensate trailing letter-spacing on the single center glyph so the glyph itself sits dead-center on the 50% reticle axis */
+      padding-left: var(--reader-ls);
+    }
+
+    .orp-pivot.orp-underline::after {
+      content: "";
+      position: absolute;
+      left: var(--reader-ls);
+      right: 0;
+      bottom: -4px;
+      height: 3px;
+      background-color: var(--gold-accent);
+      border-radius: 9999px;
+      box-shadow: 0 0 10px rgba(250, 204, 21, 0.6);
+    }
+
+    .orp-pivot.orp-contrast {
+      color: #08080a;
+      background-color: var(--gold-accent);
+      border-radius: 4px;
+      padding: 0 2px;
+      margin: 0 1px;
+      text-shadow: none;
+    }
+
+    .orp-right {
+      color: #e4e4e7;
+      text-align: left;
+      justify-self: start;
+      overflow: visible;
+    }
+
+    .bionic-lead {
+      font-weight: 800;
+      color: #ffffff;
+    }
+    .bionic-tail {
+      font-weight: 400;
+      color: #a1a1aa;
+    }
+
+    /* Focus Line Pacer Styling */
+    .focus-line-item {
+      transition: opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
+      border-left: 3px solid transparent;
+      border-radius: 0.5rem;
+      padding: 0.42rem 0.9rem;
+      cursor: pointer;
+    }
+    .focus-line-dimmed {
+      opacity: var(--pacer-dim-opacity);
+    }
+    .focus-line-dimmed:hover {
+      opacity: 0.65;
+    }
+    .focus-line-neighbor {
+      opacity: calc(var(--pacer-dim-opacity) + 0.22);
+    }
+    .focus-line-active {
+      opacity: 1 !important;
+      background: linear-gradient(90deg, rgba(250, 204, 21, 0.1) 0%, rgba(250, 204, 21, 0.025) 85%, transparent 100%);
+      border-left-color: var(--gold-accent);
+      box-shadow: inset 0 1px 0 rgba(250, 204, 21, 0.14), inset 0 -1px 0 rgba(250, 204, 21, 0.14);
+    }
+
+    /* Reticle tick anchored to the exact 50% horizontal axis */
+    .reticle-bar {
+      position: relative;
+      width: 100%;
+      height: 12px;
+    }
+    .reticle-tick {
+      position: absolute;
+      left: 50%;
+      top: 0;
+      transform: translateX(-50%);
+      width: 2px;
+      height: 12px;
+      background-color: var(--gold-accent);
+      opacity: 0.9;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-yellow-400/25 selection:text-yellow-300">
+
+  <!-- Toast Notification Banner -->
+  <div id="toastBanner" class="fixed bottom-5 right-5 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200">
+    <div class="bg-obsidian-800 border border-obsidian-700 text-zinc-100 px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-medium">
+      <span class="w-2 h-2 rounded-full bg-gold-400"></span>
+      <span id="toastMessage">Ready</span>
+    </div>
+  </div>
+
+  <!-- Top Utility Header -->
+  <header class="chrome-hideable border-b border-obsidian-700/70 bg-obsidian-900/90 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+      <!-- Brand Identity -->
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg bg-gold-400/10 border border-gold-400/30 flex items-center justify-center text-gold-400 font-mono font-bold text-xs">
+          ORP
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm sm:text-base font-semibold tracking-tight text-zinc-100">LEXIS <span class="text-zinc-500 font-normal hidden sm:inline">/ Speed-Reader</span></h1>
+            <span class="hidden xl:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider bg-obsidian-800 text-gold-400 border border-obsidian-700">JetBrains Mono ORP</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mode Switcher Pill -->
+      <div class="flex items-center bg-obsidian-950 p-1 rounded-xl border border-obsidian-700/80" role="tablist" aria-label="Reading Mode">
+        <button id="btnModeRsvp" type="button" onclick="setMode('rsvp')"
+          class="px-3 sm:px-4 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 bg-obsidian-800 text-gold-400 shadow-sm">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M3 12h3m12 0h3M12 3v3m0 12v3"></path>
+          </svg>
+          <span>RSVP Flash</span>
+        </button>
+        <button id="btnModePacer" type="button" onclick="setMode('pacer')"
+          class="px-3 sm:px-4 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 text-zinc-400 hover:text-zinc-200">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="4" y1="6" x2="20" y2="6"></line>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+            <line x1="4" y1="18" x2="16" y2="18"></line>
+          </svg>
+          <span>Focus Line Pacer</span>
+        </button>
+      </div>
+
+      <!-- Right Utility Drawers & Zen Mode -->
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button id="btnToggleSource" type="button" onclick="toggleSideTab('source')"
+          class="side-tab-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-800 text-gold-400 border border-gold-400/30 transition-colors flex items-center gap-1.5"
+          title="Document Source & Importer">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+          </svg>
+          <span class="hidden md:inline">Source</span>
+        </button>
+
+        <button id="btnToggleOutline" type="button" onclick="toggleSideTab('outline')"
+          class="side-tab-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-800 hover:bg-obsidian-700 text-zinc-300 border border-obsidian-700 transition-colors flex items-center gap-1.5"
+          title="Chapters & Sections Outline">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="8" y1="6" x2="21" y2="6"></line>
+            <line x1="8" y1="12" x2="21" y2="12"></line>
+            <line x1="8" y1="18" x2="21" y2="18"></line>
+            <line x1="3" y1="6" x2="3.01" y2="6"></line>
+            <line x1="3" y1="12" x2="3.01" y2="12"></line>
+            <line x1="3" y1="18" x2="3.01" y2="18"></line>
+          </svg>
+          <span class="hidden md:inline">Outline</span>
+          <span id="badgeOutlineCount" class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-obsidian-950 text-zinc-400">0</span>
+        </button>
+
+        <button id="btnToggleNotes" type="button" onclick="toggleSideTab('notes')"
+          class="side-tab-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-800 hover:bg-obsidian-700 text-zinc-300 border border-obsidian-700 transition-colors flex items-center gap-1.5"
+          title="Bookmarks & Study Notes">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+          </svg>
+          <span class="hidden md:inline">Notes</span>
+          <span id="badgeNotesCount" class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-obsidian-950 text-gold-400">0</span>
+        </button>
+
+        <button id="btnZenEnter" type="button" onclick="toggleZenMode()"
+          class="px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium bg-gold-400/10 hover:bg-gold-400/20 text-gold-400 border border-gold-400/30 transition-colors flex items-center gap-1.5"
+          title="Distraction-Free Zen Mode (Shortcut: F)">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="15 3 21 3 21 9"></polyline>
+            <polyline points="9 21 3 21 3 15"></polyline>
+            <line x1="21" y1="3" x2="14" y2="10"></line>
+            <line x1="3" y1="21" x2="10" y2="14"></line>
+          </svg>
+          <span class="hidden sm:inline">Zen</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-5 flex flex-col lg:flex-row gap-5">
+
+    <!-- Left Multi-Tab Sidebar: Source Importer | Chapter Outline | Study Bookmarks -->
+    <aside id="leftSidebar" class="chrome-hideable w-full lg:w-[370px] xl:w-[400px] shrink-0 flex flex-col gap-3">
+
+      <!-- TAB 1: SOURCE & SMART TEXT CLEANERS -->
+      <div id="tabPanelSource" class="bg-obsidian-900 border border-obsidian-700/80 rounded-2xl p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Document Importer</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="loadSampleText()"
+              class="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-gold-400/10 hover:bg-gold-400/20 text-gold-400 border border-gold-400/25 transition-colors">
+              Load Dense Sample
+            </button>
+            <button type="button" onclick="clearSourceText()"
+              class="px-2 py-1 rounded-lg text-[11px] font-medium bg-obsidian-800 hover:bg-obsidian-700 text-zinc-400 hover:text-zinc-200 transition-colors">
+              Clear
+            </button>
+          </div>
+        </div>
+
+        <!-- Drag & Drop / Multi-Format Upload Bar -->
+        <label id="dropZone" for="fileInput"
+          class="cursor-pointer border border-dashed border-obsidian-700 hover:border-gold-400/60 bg-obsidian-950/70 hover:bg-obsidian-850 rounded-xl p-3 flex items-center justify-between gap-3 transition-all group">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-8 h-8 rounded-lg bg-obsidian-800 group-hover:bg-gold-400/15 flex items-center justify-center text-zinc-400 group-hover:text-gold-400 shrink-0 transition-colors">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <p id="fileLabel" class="text-xs font-medium text-zinc-200 truncate">Drop .txt, .md, .pdf, .docx, or .html</p>
+              <p class="text-[11px] text-zinc-500">100% client-side parsing • Zero uploads</p>
+            </div>
+          </div>
+          <span class="text-[10px] font-mono px-2 py-1 rounded bg-obsidian-800 text-zinc-400 shrink-0">FILE</span>
+          <input id="fileInput" type="file" accept=".txt,.md,.markdown,.pdf,.docx,.html,.htm,.csv,.json,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="hidden" />
+        </label>
+
+        <!-- Smart Text Cleaner Pills -->
+        <div class="bg-obsidian-950 border border-obsidian-800 rounded-xl p-2.5 flex flex-col gap-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-mono uppercase tracking-wider text-zinc-500">Smart Text Cleaners</span>
+            <button type="button" onclick="applyTextCleaners()"
+              class="px-2 py-0.5 rounded bg-gold-400/15 hover:bg-gold-400/25 text-gold-400 text-[10px] font-mono font-semibold transition-colors">
+              Clean Text Now
+            </button>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+            <label class="flex items-center gap-1.5 text-zinc-300 cursor-pointer select-none">
+              <input id="chkCleanCitations" type="checkbox" checked class="accent-yellow-400 rounded" />
+              <span>Strip Citations [1]</span>
+            </label>
+            <label class="flex items-center gap-1.5 text-zinc-300 cursor-pointer select-none">
+              <input id="chkCleanUrls" type="checkbox" checked class="accent-yellow-400 rounded" />
+              <span>Strip URLs</span>
+            </label>
+            <label class="flex items-center gap-1.5 text-zinc-300 cursor-pointer select-none">
+              <input id="chkCleanLineWraps" type="checkbox" checked class="accent-yellow-400 rounded" />
+              <span>Fix PDF Line-Wraps</span>
+            </label>
+            <label class="flex items-center gap-1.5 text-zinc-300 cursor-pointer select-none">
+              <input id="chkCleanWhitespace" type="checkbox" checked class="accent-yellow-400 rounded" />
+              <span>Normalize Spaces</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Paste Textarea -->
+        <textarea id="sourceTextarea" rows="10"
+          placeholder="Paste a dense 30-page reading, research paper, or chapter summary here..."
+          class="w-full flex-1 min-h-[200px] lg:min-h-[260px] bg-obsidian-950 border border-obsidian-700/80 focus:border-gold-400/60 focus:outline-none rounded-xl p-3 text-xs font-mono text-zinc-200 placeholder-zinc-600 leading-relaxed resize-y"></textarea>
+
+        <!-- Live Document Metrics Footer -->
+        <div class="grid grid-cols-3 gap-2">
+          <div class="bg-obsidian-950 border border-obsidian-700/60 rounded-xl p-2.5">
+            <div class="text-[10px] uppercase tracking-wider text-zinc-500">Words</div>
+            <div id="statWords" class="text-sm font-mono font-semibold text-zinc-100 mt-0.5">0</div>
+          </div>
+          <div class="bg-obsidian-950 border border-obsidian-700/60 rounded-xl p-2.5">
+            <div class="text-[10px] uppercase tracking-wider text-zinc-500">Sections</div>
+            <div id="statSections" class="text-sm font-mono font-semibold text-zinc-100 mt-0.5">0</div>
+          </div>
+          <div class="bg-obsidian-950 border border-obsidian-700/60 rounded-xl p-2.5">
+            <div class="text-[10px] uppercase tracking-wider text-zinc-500">Est. Time</div>
+            <div id="statTime" class="text-sm font-mono font-semibold text-gold-400 mt-0.5">0m 0s</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: CHAPTER / SECTION AUTO-OUTLINE -->
+      <div id="tabPanelOutline" class="hidden bg-obsidian-900 border border-obsidian-700/80 rounded-2xl p-4 flex flex-col gap-3 max-h-[620px]">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Auto-Detected Outline</h2>
+            <p class="text-[11px] text-zinc-500">Chapters, Markdown headings & PDF pages</p>
+          </div>
+          <button type="button" onclick="toggleSideTab('source')" class="text-xs text-zinc-400 hover:text-zinc-200 px-2 py-1 rounded bg-obsidian-800">Back</button>
+        </div>
+        <div id="outlineListContainer" class="flex-1 overflow-y-auto space-y-1.5 pr-1">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <!-- TAB 3: STUDY BOOKMARKS & HIGHLIGHTS -->
+      <div id="tabPanelNotes" class="hidden bg-obsidian-900 border border-obsidian-700/80 rounded-2xl p-4 flex flex-col gap-3 max-h-[620px]">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Study Bookmarks</h2>
+            <p class="text-[11px] text-zinc-500">Press <kbd class="px-1 py-0.2 bg-obsidian-800 rounded text-zinc-300 font-mono">B</kbd> anytime to capture passage</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="exportBookmarksMarkdown()"
+              class="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-gold-400/15 hover:bg-gold-400/25 text-gold-400 border border-gold-400/30 transition-colors">
+              Export .MD
+            </button>
+            <button type="button" onclick="clearAllBookmarks()"
+              class="px-2 py-1 rounded-lg text-[11px] font-medium bg-obsidian-800 hover:bg-obsidian-700 text-zinc-400">
+              Clear
+            </button>
+          </div>
+        </div>
+        <div id="bookmarksListContainer" class="flex-1 overflow-y-auto space-y-2 pr-1">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+    </aside>
+
+    <!-- Right / Center Primary Stage: RSVP & Focus Line Pacer -->
+    <section id="readerMainCard" class="flex-1 bg-obsidian-900 border border-obsidian-700/80 rounded-2xl flex flex-col justify-between overflow-hidden min-h-[580px] relative">
+
+      <!-- Top Reader Settings Toolbar -->
+      <div class="border-b border-obsidian-700/70 bg-obsidian-900/95 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2.5">
+        <!-- WPM Speed Control -->
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <div class="flex items-center gap-1 bg-obsidian-950 border border-obsidian-700 rounded-xl px-2 py-1">
+            <button type="button" onclick="adjustWpm(-25)" class="w-6 h-6 rounded-lg bg-obsidian-800 hover:bg-obsidian-700 text-zinc-300 font-mono text-xs flex items-center justify-center" title="Decrease WPM (Down Arrow)">-</button>
+            <div class="px-2 text-center min-w-[82px]">
+              <span id="wpmDisplay" class="font-mono text-sm sm:text-base font-bold text-gold-400">350</span>
+              <span class="text-[10px] font-mono text-zinc-500 ml-0.5">WPM</span>
+            </div>
+            <button type="button" onclick="adjustWpm(25)" class="w-6 h-6 rounded-lg bg-obsidian-800 hover:bg-obsidian-700 text-zinc-300 font-mono text-xs flex items-center justify-center" title="Increase WPM (Up Arrow)">+</button>
+          </div>
+          <input id="wpmSlider" type="range" min="100" max="1200" step="10" value="350" class="w-24 sm:w-32" aria-label="Words per minute slider" />
+        </div>
+
+        <!-- Mode-Specific & Typography Drawer Controls -->
+        <div class="flex items-center flex-wrap gap-1.5 sm:gap-2">
+          <!-- RSVP Chunk Size (1w - 4w) -->
+          <div id="rsvpControlsGroup" class="flex items-center gap-1 bg-obsidian-950 border border-obsidian-700 rounded-xl p-1">
+            <span class="text-[10px] font-mono uppercase text-zinc-500 px-1">Chunk</span>
+            <button type="button" data-chunk="1" onclick="setChunkSize(1)" class="chunk-btn px-2 py-0.5 rounded-lg text-xs font-mono bg-obsidian-800 text-gold-400">1w</button>
+            <button type="button" data-chunk="2" onclick="setChunkSize(2)" class="chunk-btn px-2 py-0.5 rounded-lg text-xs font-mono text-zinc-400 hover:text-zinc-200">2w</button>
+            <button type="button" data-chunk="3" onclick="setChunkSize(3)" class="chunk-btn px-2 py-0.5 rounded-lg text-xs font-mono text-zinc-400 hover:text-zinc-200">3w</button>
+            <button type="button" data-chunk="4" onclick="setChunkSize(4)" class="chunk-btn px-2 py-0.5 rounded-lg text-xs font-mono text-zinc-400 hover:text-zinc-200">4w</button>
+          </div>
+
+          <!-- Pacer Window Size (1 Line, 3 Lines, Paragraph) -->
+          <div id="pacerControlsGroup" class="hidden items-center gap-1 bg-obsidian-950 border border-obsidian-700 rounded-xl p-1">
+            <span class="text-[10px] font-mono uppercase text-zinc-500 px-1">Spotlight</span>
+            <button type="button" data-window="1" onclick="setPacerWindow(1)" class="window-btn px-2 py-0.5 rounded-lg text-xs font-mono bg-obsidian-800 text-gold-400">1L</button>
+            <button type="button" data-window="3" onclick="setPacerWindow(3)" class="window-btn px-2 py-0.5 rounded-lg text-xs font-mono text-zinc-400 hover:text-zinc-200">3L</button>
+            <button type="button" data-window="para" onclick="setPacerWindow('para')" class="window-btn px-2 py-0.5 rounded-lg text-xs font-mono text-zinc-400 hover:text-zinc-200">Para</button>
+          </div>
+
+          <!-- Quick Font Selector Dropdown -->
+          <select id="quickFontSelect" onchange="setFontFamily(this.value)" aria-label="Font Family"
+            class="bg-obsidian-950 border border-obsidian-700 hover:border-gold-400/50 rounded-xl px-2.5 py-1.5 text-xs font-mono text-zinc-200 focus:outline-none">
+            <option value="jetbrains">JetBrains Mono (Default)</option>
+            <option value="firacode">Fira Code</option>
+            <option value="ibmplex">IBM Plex Mono</option>
+            <option value="spacemono">Space Mono</option>
+            <option value="inter">Inter (Sans)</option>
+            <option value="atkinson">Atkinson Hyperlegible</option>
+            <option value="literata">Literata (Serif)</option>
+            <option value="lora">Lora (Serif)</option>
+            <option value="opendyslexic">OpenDyslexic</option>
+          </select>
+
+          <!-- Typography & Engine Popover Toggle -->
+          <button id="btnToggleTypoDrawer" type="button" onclick="toggleTypoDrawer()"
+            class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-obsidian-950 hover:bg-obsidian-800 text-zinc-200 border border-obsidian-700 transition-colors flex items-center gap-1.5"
+            title="Typography, ORP Style, Ramp-Up & Audio Controls">
+            <span class="font-mono text-gold-400 font-bold">Aa</span>
+            <span class="hidden sm:inline">Tune</span>
+          </button>
+
+          <!-- Audio Metronome Tick Toggle -->
+          <button id="btnAudioTick" type="button" onclick="toggleAudioTick()"
+            class="p-1.5 rounded-xl bg-obsidian-950 hover:bg-obsidian-800 text-zinc-400 border border-obsidian-700 transition-colors"
+            title="Toggle Subtle Web Audio Metronome Tick">
+            <svg id="iconAudioOff" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <line x1="23" y1="9" x2="17" y2="15"></line>
+              <line x1="17" y1="9" x2="23" y2="15"></line>
+            </svg>
+            <svg id="iconAudioOn" class="w-4 h-4 text-gold-400 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+          </button>
+
+          <!-- Exit Zen Mode Button -->
+          <button id="btnZenExit" type="button" onclick="toggleZenMode()"
+            class="hidden px-3 py-1.5 rounded-xl text-xs font-medium bg-obsidian-800 hover:bg-obsidian-700 text-gold-400 border border-gold-400/30">
+            Exit Zen (F)
+          </button>
+        </div>
+      </div>
+
+      <!-- Collapsible Advanced Typography & Pacing Drawer -->
+      <div id="typoDrawer" class="hidden border-b border-obsidian-700/80 bg-obsidian-950/95 px-4 sm:px-6 py-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 text-xs">
+        <!-- Col 1: Font Size & Letter Tracking -->
+        <div class="space-y-3 bg-obsidian-900/80 border border-obsidian-800 rounded-xl p-3">
+          <div class="flex items-center justify-between">
+            <span class="font-mono uppercase text-[10px] tracking-wider text-zinc-400">Size & Tracking</span>
+            <button type="button" onclick="resetTypographyDefaults()" class="text-[10px] font-mono text-gold-400 hover:underline">Reset</button>
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px] text-zinc-400 mb-1">
+              <span>Font Size</span>
+              <span id="lblFontSizeVal" class="font-mono text-zinc-200">54px</span>
+            </div>
+            <input id="sliderFontSize" type="range" min="28" max="76" step="2" value="54" class="w-full" />
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px] text-zinc-400 mb-1">
+              <span>Letter Spacing</span>
+              <span id="lblTrackingVal" class="font-mono text-zinc-200">0.00em</span>
+            </div>
+            <input id="sliderTracking" type="range" min="-0.02" max="0.12" step="0.01" value="0" class="w-full" />
+          </div>
+        </div>
+
+        <!-- Col 2: ORP Fixation Style -->
+        <div class="space-y-2.5 bg-obsidian-900/80 border border-obsidian-800 rounded-xl p-3">
+          <span class="font-mono uppercase text-[10px] tracking-wider text-zinc-400 block">ORP Fixation Style</span>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button type="button" data-orpstyle="bold" onclick="setOrpStyle('bold')" class="orp-style-btn px-2 py-1.5 rounded-lg text-[11px] font-mono bg-obsidian-800 text-gold-400 border border-gold-400/30">Gold Bold</button>
+            <button type="button" data-orpstyle="underline" onclick="setOrpStyle('underline')" class="orp-style-btn px-2 py-1.5 rounded-lg text-[11px] font-mono bg-obsidian-950 text-zinc-400 border border-obsidian-800">Underline</button>
+            <button type="button" data-orpstyle="bionic" onclick="setOrpStyle('bionic')" class="orp-style-btn px-2 py-1.5 rounded-lg text-[11px] font-mono bg-obsidian-950 text-zinc-400 border border-obsidian-800">Bionic 40%</button>
+            <button type="button" data-orpstyle="contrast" onclick="setOrpStyle('contrast')" class="orp-style-btn px-2 py-1.5 rounded-lg text-[11px] font-mono bg-obsidian-950 text-zinc-400 border border-obsidian-800">High-Contrast</button>
+          </div>
+          <label class="flex items-center justify-between text-[11px] text-zinc-300 pt-1 cursor-pointer">
+            <span>Context Preview Strip</span>
+            <input id="chkShowContext" type="checkbox" checked onchange="toggleContextStrip(this.checked)" class="accent-yellow-400" />
+          </label>
+        </div>
+
+        <!-- Col 3: Smart Ramp-Up & Punctuation Pauses -->
+        <div class="space-y-2.5 bg-obsidian-900/80 border border-obsidian-800 rounded-xl p-3">
+          <span class="font-mono uppercase text-[10px] tracking-wider text-zinc-400 block">Cognitive Pacing</span>
+          <label class="flex items-center justify-between text-[11px] text-zinc-200 cursor-pointer">
+            <span>Smart Ramp-Up (60%→100%)</span>
+            <input id="chkRampUp" type="checkbox" checked onchange="toggleRampUp(this.checked)" class="accent-yellow-400" />
+          </label>
+          <label class="flex items-center justify-between text-[11px] text-zinc-200 cursor-pointer">
+            <span>Punctuation Micro-Pauses</span>
+            <input id="chkSmartPacing" type="checkbox" checked onchange="toggleSmartPacing(this.checked)" class="accent-yellow-400" />
+          </label>
+          <div>
+            <div class="flex justify-between text-[11px] text-zinc-400 mb-1">
+              <span>Pause Multiplier</span>
+              <span id="lblPauseMult" class="font-mono text-zinc-200">1.0x</span>
+            </div>
+            <input id="sliderPauseMult" type="range" min="0.5" max="2.0" step="0.1" value="1.0" class="w-full" />
+          </div>
+        </div>
+
+        <!-- Col 4: Focus Pacer Line Height & Dimming -->
+        <div class="space-y-3 bg-obsidian-900/80 border border-obsidian-800 rounded-xl p-3">
+          <span class="font-mono uppercase text-[10px] tracking-wider text-zinc-400 block">Focus Pacer Tuning</span>
+          <div>
+            <div class="flex justify-between text-[11px] text-zinc-400 mb-1">
+              <span>Line Height</span>
+              <span id="lblLineHeightVal" class="font-mono text-zinc-200">1.80</span>
+            </div>
+            <input id="sliderLineHeight" type="range" min="1.5" max="2.4" step="0.1" value="1.8" class="w-full" />
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px] text-zinc-400 mb-1">
+              <span>Surrounding Dimming</span>
+              <span id="lblDimOpacityVal" class="font-mono text-zinc-200">78%</span>
+            </div>
+            <input id="sliderDimOpacity" type="range" min="40" max="92" step="2" value="78" class="w-full" />
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW 1: RSVP (Rapid Serial Visual Presentation) Stage -->
+      <div id="rsvpStageContainer" class="flex-1 flex flex-col items-center justify-center px-4 sm:px-10 py-8 relative select-none">
+
+        <!-- Top Telemetry Bar -->
+        <div class="w-full max-w-3xl flex items-center justify-between text-[11px] font-mono text-zinc-500 mb-4 px-1">
+          <div class="flex items-center gap-2">
+            <span id="rsvpStatusDot" class="w-2 h-2 rounded-full bg-zinc-600"></span>
+            <span id="rsvpStatusLabel">PAUSED</span>
+            <span id="rampBadge" class="hidden px-1.5 py-0.5 rounded bg-gold-400/15 text-gold-400 text-[10px]">RAMPING</span>
+          </div>
+          <div class="flex items-center gap-3">
+            <span id="rsvpChapterBadge" class="hidden sm:inline text-zinc-400 truncate max-w-[200px]"></span>
+            <span id="rsvpWordCounter">0 / 0</span>
+          </div>
+        </div>
+
+        <!-- Precision Pixel-Locked ORP Focal Frame -->
+        <div class="w-full max-w-3xl bg-obsidian-950/95 border border-obsidian-700/90 rounded-2xl px-4 sm:px-8 py-10 sm:py-14 shadow-inner relative flex flex-col items-center justify-center">
+          <!-- Top Reticle Tick & Guide Line -->
+          <div class="w-full mb-5">
+            <div class="w-full h-px bg-gradient-to-r from-transparent via-obsidian-700 to-transparent"></div>
+            <div class="reticle-bar">
+              <div class="reticle-tick"></div>
+            </div>
+          </div>
+
+          <!-- 3-Column CSS Grid ORP Word Stage (1fr auto 1fr) -->
+          <div id="orpViewport" class="orp-viewport py-2">
+            <div id="orpTrack" class="orp-grid reader-font-target leading-none" style="font-size: 54px;">
+              <span id="orpLeft" class="orp-left"></span><span id="orpPivot" class="orp-pivot">L</span><span id="orpRight" class="orp-right">EXIS</span>
+            </div>
+          </div>
+
+          <!-- Bottom Reticle Tick & Guide Line -->
+          <div class="w-full mt-5">
+            <div class="reticle-bar">
+              <div class="reticle-tick"></div>
+            </div>
+            <div class="w-full h-px bg-gradient-to-r from-transparent via-obsidian-700 to-transparent"></div>
+          </div>
+        </div>
+
+        <!-- Context Preview Strip (Dimmed Surrounding Words for Spatial Orientation) -->
+        <div id="contextStripWrapper" class="mt-6 max-w-2xl w-full text-center px-4">
+          <div class="text-xs sm:text-sm text-zinc-500 reader-font-target truncate flex items-center justify-center gap-2">
+            <span id="contextBefore" class="text-zinc-600 truncate max-w-[38%] text-right">Press Space or Start</span>
+            <span id="contextCurrent" class="text-gold-400/95 font-medium px-2 py-0.5 rounded bg-gold-400/10">LEXIS</span>
+            <span id="contextAfter" class="text-zinc-600 truncate max-w-[38%] text-left">to begin streaming</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW 2: Focus Line Pacer Stage -->
+      <div id="pacerStageContainer" class="hidden flex-1 flex flex-col relative overflow-hidden">
+        <!-- Pacer Top Info Bar -->
+        <div class="px-4 sm:px-6 py-2 bg-obsidian-950/60 border-b border-obsidian-800 flex items-center justify-between text-[11px] font-mono text-zinc-500">
+          <div class="flex items-center gap-2">
+            <span id="pacerStatusDot" class="w-2 h-2 rounded-full bg-zinc-600"></span>
+            <span id="pacerLineCounter">LINE 1 / 1</span>
+          </div>
+          <div class="flex items-center gap-3">
+            <span class="hidden md:inline text-zinc-500">Click any line to seek • Wheel scrolls freely</span>
+            <div class="flex items-center gap-1">
+              <span class="text-zinc-500">Width:</span>
+              <button type="button" onclick="setColumnWidth('narrow')" class="col-btn px-1.5 py-0.5 rounded bg-obsidian-800 text-zinc-300" data-col="narrow">Narrow</button>
+              <button type="button" onclick="setColumnWidth('medium')" class="col-btn px-1.5 py-0.5 rounded bg-obsidian-800 text-gold-400" data-col="medium">Optimal</button>
+              <button type="button" onclick="setColumnWidth('wide')" class="col-btn px-1.5 py-0.5 rounded bg-obsidian-800 text-zinc-300" data-col="wide">Wide</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Scrollable Dimmed Reading Column -->
+        <div id="pacerScrollViewport" class="flex-1 overflow-y-auto px-4 sm:px-8 py-12 sm:py-16 scroll-smooth">
+          <div id="pacerColumn" class="max-w-2xl mx-auto space-y-1.5 reader-font-target pb-40" style="font-size: 19px; line-height: 1.8;">
+            <!-- Lines injected dynamically -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Session Analytics Micro-HUD -->
+      <div class="border-t border-obsidian-800/80 bg-obsidian-950/70 px-4 sm:px-6 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-500">
+        <div class="flex items-center gap-4">
+          <span>LIVE: <strong id="hudLiveWpm" class="text-zinc-200">350</strong> WPM</span>
+          <span>PEAK: <strong id="hudPeakWpm" class="text-gold-400">350</strong> WPM</span>
+          <span class="hidden sm:inline">READ: <strong id="hudWordsRead" class="text-zinc-200">0</strong> words</span>
+        </div>
+        <div class="flex items-center gap-4">
+          <span>ELAPSED: <strong id="hudElapsed" class="text-zinc-300">0m 0s</strong></span>
+          <span>LEFT: <strong id="remainingTime" class="text-gold-400">0m 0s</strong></span>
+        </div>
+      </div>
+
+      <!-- Bottom Playback, Scrubber & Shortcut HUD -->
+      <div class="border-t border-obsidian-700/70 bg-obsidian-950/95 px-4 sm:px-6 py-3.5 flex flex-col gap-3">
+        <!-- Interactive Progress Scrubber -->
+        <div class="flex items-center gap-3">
+          <span id="progressPercent" class="text-[11px] font-mono text-gold-400 w-12 text-right">0.0%</span>
+          <div class="relative flex-1 flex items-center">
+            <input id="progressScrubber" type="range" min="0" max="100" step="0.1" value="0" class="w-full" aria-label="Reading progress scrubber" />
+          </div>
+          <button type="button" onclick="dropBookmark()"
+            class="px-2.5 py-1 rounded-lg bg-obsidian-800 hover:bg-obsidian-700 text-gold-400 border border-gold-400/25 text-[11px] font-mono flex items-center gap-1 transition-colors"
+            title="Bookmark Current Sentence (Shortcut: B)">
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+            </svg>
+            <span>Bookmark</span>
+          </button>
+        </div>
+
+        <!-- Transport Controls Row -->
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <!-- Left: Rewind 10s / Sentence Jump -->
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="rewindTenSeconds()"
+              class="px-3 py-2 rounded-xl text-xs font-medium bg-obsidian-800 hover:bg-obsidian-700 text-zinc-200 border border-obsidian-700 transition-colors flex items-center gap-1.5"
+              title="Rewind ~10 seconds (Shortcut: R)">
+              <svg class="w-3.5 h-3.5 text-gold-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="1 4 1 10 7 10"></polyline>
+                <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+              </svg>
+              <span>-10s</span>
+            </button>
+
+            <button type="button" onclick="jumpToSentence(-1)"
+              class="p-2 rounded-xl bg-obsidian-800 hover:bg-obsidian-700 text-zinc-300 border border-obsidian-700 transition-colors"
+              title="Previous Sentence (Shift + Left)">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="19 20 9 12 19 4 19 20"></polygon>
+                <line x1="5" y1="19" x2="5" y2="5"></line>
+              </svg>
+            </button>
+
+            <button type="button" onclick="jumpToSentence(1)"
+              class="p-2 rounded-xl bg-obsidian-800 hover:bg-obsidian-700 text-zinc-300 border border-obsidian-700 transition-colors"
+              title="Next Sentence (Shift + Right)">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="5 4 15 12 5 20 5 4"></polygon>
+                <line x1="19" y1="5" x2="19" y2="19"></line>
+              </svg>
+            </button>
+          </div>
+
+          <!-- Center: Step Back, Primary Play/Pause, Step Forward -->
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="stepBackward()"
+              class="p-2.5 rounded-xl bg-obsidian-800 hover:bg-obsidian-700 text-zinc-200 border border-obsidian-700 transition-colors"
+              title="Step Back (Left Arrow)">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
+
+            <button id="btnPlayPause" type="button" onclick="togglePlay()"
+              class="px-6 py-2.5 rounded-xl bg-gold-400 hover:bg-gold-500 text-obsidian-950 font-semibold text-xs sm:text-sm shadow-lg shadow-gold-400/20 transition-all flex items-center gap-2 min-w-[122px] justify-center"
+              title="Play / Pause (Shortcut: Space)">
+              <svg id="iconPlay" class="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+              </svg>
+              <svg id="iconPause" class="w-4 h-4 fill-current hidden" viewBox="0 0 24 24">
+                <rect x="6" y="4" width="4" height="16"></rect>
+                <rect x="14" y="4" width="4" height="16"></rect>
+              </svg>
+              <span id="playPauseLabel">Start</span>
+            </button>
+
+            <button type="button" onclick="stepForward()"
+              class="p-2.5 rounded-xl bg-obsidian-800 hover:bg-obsidian-700 text-zinc-200 border border-obsidian-700 transition-colors"
+              title="Step Forward (Right Arrow)">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
+          </div>
+
+          <!-- Right: Restart & Keyboard Legend -->
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="resetProgress()"
+              class="px-3 py-2 rounded-xl text-xs font-medium bg-obsidian-800 hover:bg-obsidian-700 text-zinc-400 hover:text-zinc-200 border border-obsidian-700 transition-colors"
+              title="Restart from beginning">
+              Restart
+            </button>
+            <div class="hidden 2xl:flex items-center gap-1.5 text-[10px] font-mono text-zinc-500 pl-2 border-l border-obsidian-800">
+              <kbd class="px-1.5 py-0.5 rounded bg-obsidian-800 text-zinc-300 border border-obsidian-700">Space</kbd><span>Play</span>
+              <kbd class="px-1.5 py-0.5 rounded bg-obsidian-800 text-zinc-300 border border-obsidian-700">M</kbd><span>Mode</span>
+              <kbd class="px-1.5 py-0.5 rounded bg-obsidian-800 text-zinc-300 border border-obsidian-700">B</kbd><span>Mark</span>
+              <kbd class="px-1.5 py-0.5 rounded bg-obsidian-800 text-zinc-300 border border-obsidian-700">F</kbd><span>Zen</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <script>
+    /**
+     * LEXIS — Upgraded RSVP Speed-Reader & Focus Line Pacer
+     * Default Monospace Typography (JetBrains Mono), Pixel-Locked ORP Alignment,
+     * Smart Ramp-Up, Auto-Outline, Study Bookmarks, .docx/.pdf/.md/.txt Importer, & Web Audio Tick.
+     */
+
+    // =========================================================================
+    // 1. FONT DEFINITIONS & SAMPLE DENSE DOCUMENT
+    // =========================================================================
+    const FONT_MAP = {
+      jetbrains: '"JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace',
+      firacode: '"Fira Code", "JetBrains Mono", ui-monospace, monospace',
+      ibmplex: '"IBM Plex Mono", "JetBrains Mono", ui-monospace, monospace',
+      spacemono: '"Space Mono", "JetBrains Mono", ui-monospace, monospace',
+      inter: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+      atkinson: '"Atkinson Hyperlegible", "Inter", sans-serif',
+      literata: '"Literata", Georgia, Cambria, "Times New Roman", serif',
+      lora: '"Lora", Georgia, Cambria, "Times New Roman", serif',
+      opendyslexic: '"OpenDyslexic", "Comic Sans MS", "Atkinson Hyperlegible", sans-serif'
+    };
+
+    const SAMPLE_DENSE_TEXT = `# Chapter 1: Saccadic Bottlenecks in Conventional Reading
+
+Rapid Serial Visual Presentation (RSVP) eliminates the primary mechanical bottleneck of traditional reading: saccadic eye movements. During conventional line-by-line reading, the human eye does not glide smoothly across a sentence; instead, it executes rapid ballistic jumps called saccades, punctuated by brief stationary fixations lasting roughly 200 to 250 milliseconds. Nearly twenty percent of these movements are regressions—involuntary backward glances that re-verify already parsed syntax—which substantially cap reading velocity around 220 to 300 words per minute.
+
+By presenting tokens sequentially at a single stationary spatial coordinate, RSVP neutralizes both forward saccades and regressive eye sweeps. However, simply flashing words at the center of a screen introduces a secondary perceptual friction: the eye must still locate the Optimal Recognition Point (ORP) within each newly appearing word. Empirical eye-tracking research demonstrates that the human visual system identifies words most rapidly when fixation lands slightly left of center—approximately 30 to 35 percent into the character string.
+
+# Chapter 2: Monospace Reticle Alignment & Cognitive Pacing
+
+Using a precision monospace typeface such as JetBrains Mono locks every character onto an invariant horizontal grid. Combined with pixel-measured prefix offsets, the Optimal Recognition Point remains anchored directly beneath the vertical gold reticle so your fovea never shifts horizontally while peripheral vision absorbs prefix and suffix glyphs simultaneously.
+
+When Smart Ramp-Up is enabled, LEXIS initiates playback at 60 percent of your target velocity and smoothly accelerates over the first twenty words, allowing your visual cortex to lock onto the cadence without cognitive friction. Micro-pacing modulation further extends dwell duration at clause boundaries, semicolons, and sentence-terminal punctuation while compressing high-frequency function words.
+
+# Chapter 3: The Dimmed Focus Line Pacer
+
+Conversely, when studying dense mathematical proofs, legal statutes, or multi-clause philosophical arguments where structural layout matters, switching to the Focus Line Pacer illuminates only the active reading window while attenuating surrounding lines. This suppresses visual crowding and prevents line-skipping regressions while preserving spatial context.`;
+
+    // =========================================================================
+    // 2. STATE & PERSISTENCE
+    // =========================================================================
+    const STORAGE_KEY = 'lexis_rsvp_upgraded_v2';
+
+    const state = {
+      mode: 'rsvp',             // 'rsvp' | 'pacer'
+      wpm: 350,                 // 100 - 1200
+      chunkSize: 1,             // 1 - 4 words
+      pacerWindow: 1,           // 1 | 3 | 'para'
+      smartPacing: true,        // Punctuation & length pauses
+      pauseMultiplier: 1.0,     // 0.5x - 2.0x
+      rampUpEnabled: true,      // 60% -> 100% over 20 words
+      audioTickEnabled: false,  // Web Audio subtle wooden click
+
+      // Typography & Visuals
+      fontFamily: 'jetbrains',  // Default monospace
+      rsvpFontSize: 54,         // 28px - 76px
+      pacerFontSize: 19,        // 15px - 26px
+      letterSpacing: 0,         // -0.02em to +0.12em
+      lineHeight: 1.8,          // 1.5 - 2.4
+      dimOpacityPercent: 78,    // 40% - 92% -> CSS opacity = 1 - (78/100) = 0.22
+      orpStyle: 'bold',         // 'bold' | 'underline' | 'bionic' | 'contrast'
+      showContextStrip: true,
+      columnWidth: 'medium',
+      zenMode: false,
+      activeSideTab: 'source',  // 'source' | 'outline' | 'notes'
+
+      // Document Data
+      rawText: '',
+      words: [],                // { text, isSentenceEnd, isClauseEnd, isParagraphEnd, paraIdx }
+      lines: [],                // { text, startWordIdx, endWordIdx, wordCount, paraIdx, isHeading }
+      outline: [],              // { title, wordIdx, lineIdx }
+      bookmarks: [],            // { id, sentence, wordIdx, wpm, timestamp, chapter }
+
+      // Playback & Session Telemetry
+      isPlaying: false,
+      wordIndex: 0,
+      lineIndex: 0,
+      sessionWordsRead: 0,
+      sessionPeakWpm: 350,
+      sessionElapsedSec: 0,
+      rampWordsRemaining: 0,
+      timerId: null,
+      elapsedIntervalId: null,
+      audioCtx: null
+    };
+
+    // DOM References
+    const dom = {
+      sourceTextarea: document.getElementById('sourceTextarea'),
+      fileInput: document.getElementById('fileInput'),
+      fileLabel: document.getElementById('fileLabel'),
+      dropZone: document.getElementById('dropZone'),
+
+      statWords: document.getElementById('statWords'),
+      statSections: document.getElementById('statSections'),
+      statTime: document.getElementById('statTime'),
+      badgeOutlineCount: document.getElementById('badgeOutlineCount'),
+      badgeNotesCount: document.getElementById('badgeNotesCount'),
+
+      tabPanelSource: document.getElementById('tabPanelSource'),
+      tabPanelOutline: document.getElementById('tabPanelOutline'),
+      tabPanelNotes: document.getElementById('tabPanelNotes'),
+      outlineListContainer: document.getElementById('outlineListContainer'),
+      bookmarksListContainer: document.getElementById('bookmarksListContainer'),
+
+      wpmDisplay: document.getElementById('wpmDisplay'),
+      wpmSlider: document.getElementById('wpmSlider'),
+      quickFontSelect: document.getElementById('quickFontSelect'),
+      typoDrawer: document.getElementById('typoDrawer'),
+
+      sliderFontSize: document.getElementById('sliderFontSize'),
+      lblFontSizeVal: document.getElementById('lblFontSizeVal'),
+      sliderTracking: document.getElementById('sliderTracking'),
+      lblTrackingVal: document.getElementById('lblTrackingVal'),
+      sliderLineHeight: document.getElementById('sliderLineHeight'),
+      lblLineHeightVal: document.getElementById('lblLineHeightVal'),
+      sliderDimOpacity: document.getElementById('sliderDimOpacity'),
+      lblDimOpacityVal: document.getElementById('lblDimOpacityVal'),
+      sliderPauseMult: document.getElementById('sliderPauseMult'),
+      lblPauseMult: document.getElementById('lblPauseMult'),
+
+      chkShowContext: document.getElementById('chkShowContext'),
+      chkRampUp: document.getElementById('chkRampUp'),
+      chkSmartPacing: document.getElementById('chkSmartPacing'),
+
+      btnModeRsvp: document.getElementById('btnModeRsvp'),
+      btnModePacer: document.getElementById('btnModePacer'),
+      rsvpControlsGroup: document.getElementById('rsvpControlsGroup'),
+      pacerControlsGroup: document.getElementById('pacerControlsGroup'),
+
+      rsvpStageContainer: document.getElementById('rsvpStageContainer'),
+      pacerStageContainer: document.getElementById('pacerStageContainer'),
+
+      orpViewport: document.getElementById('orpViewport'),
+      orpTrack: document.getElementById('orpTrack'),
+      orpLeft: document.getElementById('orpLeft'),
+      orpPivot: document.getElementById('orpPivot'),
+      orpRight: document.getElementById('orpRight'),
+
+      rsvpStatusDot: document.getElementById('rsvpStatusDot'),
+      rsvpStatusLabel: document.getElementById('rsvpStatusLabel'),
+      rampBadge: document.getElementById('rampBadge'),
+      rsvpChapterBadge: document.getElementById('rsvpChapterBadge'),
+      rsvpWordCounter: document.getElementById('rsvpWordCounter'),
+      contextStripWrapper: document.getElementById('contextStripWrapper'),
+      contextBefore: document.getElementById('contextBefore'),
+      contextCurrent: document.getElementById('contextCurrent'),
+      contextAfter: document.getElementById('contextAfter'),
+
+      pacerScrollViewport: document.getElementById('pacerScrollViewport'),
+      pacerColumn: document.getElementById('pacerColumn'),
+      pacerStatusDot: document.getElementById('pacerStatusDot'),
+      pacerLineCounter: document.getElementById('pacerLineCounter'),
+
+      hudLiveWpm: document.getElementById('hudLiveWpm'),
+      hudPeakWpm: document.getElementById('hudPeakWpm'),
+      hudWordsRead: document.getElementById('hudWordsRead'),
+      hudElapsed: document.getElementById('hudElapsed'),
+
+      progressPercent: document.getElementById('progressPercent'),
+      progressScrubber: document.getElementById('progressScrubber'),
+      remainingTime: document.getElementById('remainingTime'),
+
+      btnPlayPause: document.getElementById('btnPlayPause'),
+      iconPlay: document.getElementById('iconPlay'),
+      iconPause: document.getElementById('iconPause'),
+      playPauseLabel: document.getElementById('playPauseLabel'),
+
+      iconAudioOff: document.getElementById('iconAudioOff'),
+      iconAudioOn: document.getElementById('iconAudioOn'),
+      btnZenExit: document.getElementById('btnZenExit'),
+      toastBanner: document.getElementById('toastBanner'),
+      toastMessage: document.getElementById('toastMessage')
+    };
+
+    // =========================================================================
+    // 3. INITIALIZATION & PERSISTENCE
+    // =========================================================================
+    function init() {
+      loadPreferences();
+
+      if (window.pdfjsLib) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+
+      // Textarea live input
+      dom.sourceTextarea.addEventListener('input', () => {
+        ingestText(dom.sourceTextarea.value, false);
+        savePreferences();
+      });
+
+      // Sliders
+      dom.wpmSlider.addEventListener('input', (e) => setWpm(parseInt(e.target.value, 10)));
+      dom.progressScrubber.addEventListener('input', (e) => scrubToPercent(parseFloat(e.target.value)));
+
+      dom.sliderFontSize.addEventListener('input', (e) => {
+        const val = parseInt(e.target.value, 10);
+        if (state.mode === 'rsvp') state.rsvpFontSize = val;
+        else state.pacerFontSize = val;
+        applyVisualPreferences();
+        renderCurrentFrame();
+        savePreferences();
+      });
+
+      dom.sliderTracking.addEventListener('input', (e) => {
+        state.letterSpacing = parseFloat(e.target.value);
+        applyVisualPreferences();
+        renderCurrentFrame();
+        savePreferences();
+      });
+
+      dom.sliderLineHeight.addEventListener('input', (e) => {
+        state.lineHeight = parseFloat(e.target.value);
+        applyVisualPreferences();
+        savePreferences();
+      });
+
+      dom.sliderDimOpacity.addEventListener('input', (e) => {
+        state.dimOpacityPercent = parseInt(e.target.value, 10);
+        applyVisualPreferences();
+        savePreferences();
+      });
+
+      dom.sliderPauseMult.addEventListener('input', (e) => {
+        state.pauseMultiplier = parseFloat(e.target.value);
+        dom.lblPauseMult.textContent = `${state.pauseMultiplier.toFixed(1)}x`;
+        savePreferences();
+      });
+
+      // File Upload & Drag-and-Drop
+      dom.fileInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files[0]) handleFileUpload(e.target.files[0]);
+      });
+
+      ['dragenter', 'dragover'].forEach(evt => {
+        dom.dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dom.dropZone.classList.add('border-gold-400', 'bg-obsidian-850');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach(evt => {
+        dom.dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dom.dropZone.classList.remove('border-gold-400', 'bg-obsidian-850');
+        });
+      });
+
+      dom.dropZone.addEventListener('drop', (e) => {
+        const file = e.dataTransfer?.files?.[0];
+        if (file) handleFileUpload(file);
+      });
+
+      // Resize observer to keep ORP centered on viewport resize
+      window.addEventListener('resize', () => {
+        if (state.mode === 'rsvp') renderRsvpFrame();
+      });
+
+      document.addEventListener('keydown', handleKeydown);
+
+      // Load saved text or dense sample
+      if (state.rawText && state.rawText.trim().length > 0) {
+        dom.sourceTextarea.value = state.rawText;
+        ingestText(state.rawText, true);
+      } else {
+        loadSampleText(true);
+      }
+
+      applyVisualPreferences();
+      renderBookmarksList();
+      renderCurrentFrame();
+    }
+
+    function savePreferences() {
+      try {
+        const payload = {
+          mode: state.mode,
+          wpm: state.wpm,
+          chunkSize: state.chunkSize,
+          pacerWindow: state.pacerWindow,
+          smartPacing: state.smartPacing,
+          pauseMultiplier: state.pauseMultiplier,
+          rampUpEnabled: state.rampUpEnabled,
+          fontFamily: state.fontFamily,
+          rsvpFontSize: state.rsvpFontSize,
+          pacerFontSize: state.pacerFontSize,
+          letterSpacing: state.letterSpacing,
+          lineHeight: state.lineHeight,
+          dimOpacityPercent: state.dimOpacityPercent,
+          orpStyle: state.orpStyle,
+          showContextStrip: state.showContextStrip,
+          columnWidth: state.columnWidth,
+          wordIndex: state.wordIndex,
+          lineIndex: state.lineIndex,
+          sessionPeakWpm: state.sessionPeakWpm,
+          bookmarks: state.bookmarks,
+          rawText: state.rawText.length <= 180000 ? state.rawText : state.rawText.slice(0, 180000)
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      } catch (err) {
+        // Ignore storage quota errors
+      }
+    }
+
+    function loadPreferences() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        if (!saved) return;
+        Object.assign(state, {
+          mode: saved.mode || state.mode,
+          wpm: clamp(saved.wpm || 350, 100, 1200),
+          chunkSize: clamp(saved.chunkSize || 1, 1, 4),
+          pacerWindow: saved.pacerWindow || 1,
+          smartPacing: typeof saved.smartPacing === 'boolean' ? saved.smartPacing : true,
+          pauseMultiplier: clamp(saved.pauseMultiplier || 1.0, 0.5, 2.0),
+          rampUpEnabled: typeof saved.rampUpEnabled === 'boolean' ? saved.rampUpEnabled : true,
+          fontFamily: FONT_MAP[saved.fontFamily] ? saved.fontFamily : 'jetbrains',
+          rsvpFontSize: clamp(saved.rsvpFontSize || 54, 28, 76),
+          pacerFontSize: clamp(saved.pacerFontSize || 19, 15, 26),
+          letterSpacing: clamp(saved.letterSpacing ?? 0, -0.02, 0.12),
+          lineHeight: clamp(saved.lineHeight || 1.8, 1.5, 2.4),
+          dimOpacityPercent: clamp(saved.dimOpacityPercent ?? 78, 40, 92),
+          orpStyle: saved.orpStyle || 'bold',
+          showContextStrip: typeof saved.showContextStrip === 'boolean' ? saved.showContextStrip : true,
+          columnWidth: saved.columnWidth || 'medium',
+          wordIndex: Math.max(0, saved.wordIndex || 0),
+          lineIndex: Math.max(0, saved.lineIndex || 0),
+          sessionPeakWpm: Math.max(350, saved.sessionPeakWpm || 350),
+          bookmarks: Array.isArray(saved.bookmarks) ? saved.bookmarks : [],
+          rawText: typeof saved.rawText === 'string' ? saved.rawText : ''
+        });
+      } catch (err) {
+        // Use defaults
+      }
+    }
+
+    // =========================================================================
+    // 4. DOCUMENT IMPORTER (.TXT, .MD, .PDF, .DOCX, .HTML) & SMART CLEANERS
+    // =========================================================================
+    async function handleFileUpload(file) {
+      const name = file.name || 'document';
+      const lower = name.toLowerCase();
+      dom.fileLabel.textContent = `Parsing ${name}...`;
+
+      try {
+        let extractedText = '';
+
+        if (lower.endsWith('.pdf') || file.type === 'application/pdf') {
+          if (!window.pdfjsLib) {
+            showToast('PDF.js unavailable offline — paste text directly or upload .txt/.md');
+            dom.fileLabel.textContent = 'PDF parser offline';
+            return;
+          }
+          const buf = await file.arrayBuffer();
+          const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+          const pages = [];
+          for (let p = 1; p <= pdf.numPages; p++) {
+            const page = await pdf.getPage(p);
+            const content = await page.getTextContent();
+            const pageStr = content.items.map(i => i.str).join(' ');
+            pages.push(`--- Page ${p} ---\n${pageStr}`);
+          }
+          extractedText = pages.join('\n\n');
+          dom.fileLabel.textContent = `${name} (${pdf.numPages} pages)`;
+        } else if (lower.endsWith('.docx')) {
+          if (!window.mammoth) {
+            showToast('DOCX parser unavailable offline — save as .txt or paste directly');
+            dom.fileLabel.textContent = 'DOCX parser offline';
+            return;
+          }
+          const buf = await file.arrayBuffer();
+          const result = await window.mammoth.extractRawText({ arrayBuffer: buf });
+          extractedText = result.value || '';
+          dom.fileLabel.textContent = `${name} (.docx)`;
+        } else if (lower.endsWith('.html') || lower.endsWith('.htm')) {
+          const rawHtml = await file.text();
+          const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
+          extractedText = doc.body ? doc.body.innerText : rawHtml;
+          dom.fileLabel.textContent = `${name} (HTML stripped)`;
+        } else {
+          extractedText = await file.text();
+          dom.fileLabel.textContent = name;
+        }
+
+        dom.sourceTextarea.value = extractedText;
+        ingestText(extractedText, false);
+        savePreferences();
+        showToast(`Loaded ${name} (${state.words.length.toLocaleString()} words)`);
+      } catch (err) {
+        dom.fileLabel.textContent = 'Error reading file';
+        showToast('Could not parse file. Try pasting text directly.');
+      }
+    }
+
+    function applyTextCleaners() {
+      let text = dom.sourceTextarea.value;
+      if (!text.trim()) return;
+
+      if (document.getElementById('chkCleanCitations').checked) {
+        // Remove academic bracket citations like [1], [12, 14], (Smith et al., 2022)
+        text = text.replace(/\[\d+(?:[\s,–-]+\d+)*\]/g, '');
+      }
+      if (document.getElementById('chkCleanUrls').checked) {
+        text = text.replace(/https?:\/\/[^\s)]+/g, '');
+      }
+      if (document.getElementById('chkCleanLineWraps').checked) {
+        // Merge single line breaks inside paragraphs while preserving double line breaks & headings
+        text = text.replace(/([^\n])\n(?!\n|#|---|Chapter|Section|Part)/gi, '$1 ');
+      }
+      if (document.getElementById('chkCleanWhitespace').checked) {
+        text = text.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+      }
+
+      dom.sourceTextarea.value = text;
+      ingestText(text, false);
+      savePreferences();
+      showToast('Applied Smart Text Cleaners');
+    }
+
+    // =========================================================================
+    // 5. TOKENIZATION, LINE WRAPPING & CHAPTER OUTLINE DETECTION
+    // =========================================================================
+    function ingestText(text, preserveIndices = false) {
+      pause();
+      state.rawText = text || '';
+
+      const paragraphs = state.rawText.split(/\n+/).map(p => p.trim()).filter(Boolean);
+      const words = [];
+      const lines = [];
+      const outline = [];
+
+      paragraphs.forEach((para, paraIdx) => {
+        const paraStartWordIdx = words.length;
+        const paraStartLineIdx = lines.length;
+
+        // Auto-detect Chapters, Markdown Headings, Page Markers, or Roman Numeral Headings
+        const isMdHeading = /^#{1,4}\s+/.test(para);
+        const isPageMarker = /^---\s*Page\s+\d+\s*---$/i.test(para);
+        const isNamedSection = /^(Chapter|Section|Part|Module|Unit|Lecture)\s+[\dIVXLC]+[:.\s-]/i.test(para) && para.length < 110;
+        const isHeading = isMdHeading || isPageMarker || isNamedSection;
+
+        if (isHeading) {
+          outline.push({
+            title: para.replace(/^#{1,4}\s+/, '').replace(/^---\s*|\s*---$/g, ''),
+            wordIdx: paraStartWordIdx,
+            lineIdx: paraStartLineIdx
+          });
+        }
+
+        const cleanParaForTokens = para.replace(/^#{1,4}\s+/, '');
+        const rawTokens = cleanParaForTokens.split(/\s+/).filter(Boolean);
+
+        rawTokens.forEach((tok, idx) => {
+          const isLastInPara = idx === rawTokens.length - 1;
+          const isSentenceEnd = /[.!?]["')\]]*$/.test(tok);
+          const isClauseEnd = /[,;:—–-]["')\]]*$/.test(tok);
+
+          words.push({
+            text: tok,
+            isSentenceEnd,
+            isClauseEnd,
+            isParagraphEnd: isLastInPara,
+            paraIdx
+          });
+        });
+
+        const wrapped = wrapParagraphToLines(rawTokens, paraStartWordIdx, 70, paraIdx, isHeading);
+        lines.push(...wrapped);
+      });
+
+      state.words = words;
+      state.lines = lines;
+      state.outline = outline;
+
+      if (!preserveIndices) {
+        state.wordIndex = 0;
+        state.lineIndex = 0;
+      } else {
+        state.wordIndex = clamp(state.wordIndex, 0, Math.max(0, state.words.length - 1));
+        state.lineIndex = clamp(state.lineIndex, 0, Math.max(0, state.lines.length - 1));
+      }
+
+      updateDocumentStats();
+      renderOutlineList();
+      buildPacerDOM();
+      renderCurrentFrame();
+    }
+
+    function wrapParagraphToLines(tokens, startWordIdx, maxChars, paraIdx, isHeading) {
+      const result = [];
+      let currentTokens = [];
+      let currentLen = 0;
+      let lineStartIdx = startWordIdx;
+
+      tokens.forEach((tok) => {
+        const addedLen = currentTokens.length === 0 ? tok.length : tok.length + 1;
+        if (currentTokens.length > 0 && currentLen + addedLen > maxChars) {
+          result.push({
+            text: currentTokens.join(' '),
+            startWordIdx: lineStartIdx,
+            endWordIdx: lineStartIdx + currentTokens.length - 1,
+            wordCount: currentTokens.length,
+            paraIdx,
+            isHeading
+          });
+          lineStartIdx += currentTokens.length;
+          currentTokens = [tok];
+          currentLen = tok.length;
+        } else {
+          currentTokens.push(tok);
+          currentLen += addedLen;
+        }
+      });
+
+      if (currentTokens.length > 0) {
+        result.push({
+          text: currentTokens.join(' '),
+          startWordIdx: lineStartIdx,
+          endWordIdx: lineStartIdx + currentTokens.length - 1,
+          wordCount: currentTokens.length,
+          paraIdx,
+          isHeading
+        });
+      }
+      return result;
+    }
+
+    function updateDocumentStats() {
+      const wordCount = state.words.length;
+      dom.statWords.textContent = wordCount.toLocaleString();
+      dom.statSections.textContent = state.outline.length.toString();
+      dom.badgeOutlineCount.textContent = state.outline.length.toString();
+
+      const totalSeconds = Math.round((wordCount / state.wpm) * 60);
+      dom.statTime.textContent = formatDuration(totalSeconds);
+    }
+
+    function renderOutlineList() {
+      dom.outlineListContainer.innerHTML = '';
+      if (state.outline.length === 0) {
+        dom.outlineListContainer.innerHTML = `
+          <div class="text-xs text-zinc-500 bg-obsidian-950 border border-obsidian-800 rounded-xl p-4 leading-relaxed">
+            No explicit chapter headers detected. Use Markdown <code class="text-gold-400"># Headings</code>, <code class="text-gold-400">Chapter 1: ...</code>, or upload a multi-page PDF to populate sections automatically.
+          </div>`;
+        return;
+      }
+
+      state.outline.forEach((item, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'w-full text-left px-3 py-2.5 rounded-xl bg-obsidian-950 hover:bg-obsidian-800 border border-obsidian-800 hover:border-gold-400/40 transition-all flex items-center justify-between gap-2 group';
+        btn.innerHTML = `
+          <div class="min-w-0">
+            <div class="text-[10px] font-mono text-gold-400/80">SECTION ${idx + 1}</div>
+            <div class="text-xs font-medium text-zinc-200 group-hover:text-white truncate">${escapeHtml(item.title)}</div>
+          </div>
+          <span class="text-[10px] font-mono text-zinc-500 shrink-0">w.${(item.wordIdx + 1).toLocaleString()}</span>
+        `;
+        btn.addEventListener('click', () => {
+          pause();
+          state.wordIndex = clamp(item.wordIdx, 0, Math.max(0, state.words.length - 1));
+          state.lineIndex = clamp(item.lineIdx, 0, Math.max(0, state.lines.length - 1));
+          renderCurrentFrame();
+          savePreferences();
+          showToast(`Jumped to: ${item.title}`);
+        });
+        dom.outlineListContainer.appendChild(btn);
+      });
+    }
+
+    function getActiveChapterTitle() {
+      if (state.outline.length === 0) return '';
+      let active = '';
+      for (let i = 0; i < state.outline.length; i++) {
+        if (state.outline[i].wordIdx <= state.wordIndex) {
+          active = state.outline[i].title;
+        } else {
+          break;
+        }
+      }
+      return active;
+    }
+
+    // =========================================================================
+    // 6. PIXEL-LOCKED ORP RENDERING ENGINE (WORKS FOR MONO & PROPORTIONAL FONTS)
+    // =========================================================================
+    function computeOrpIndex(phrase) {
+      if (!phrase) return 0;
+      const len = phrase.length;
+      if (len <= 1) return 0;
+
+      const leadingMatch = phrase.match(/^[^a-zA-Z0-9\u00C0-\u024F]+/);
+      const leadOffset = leadingMatch ? leadingMatch[0].length : 0;
+      const trailingMatch = phrase.match(/[^a-zA-Z0-9\u00C0-\u024F]+$/);
+      const trailOffset = trailingMatch ? trailingMatch[0].length : 0;
+
+      const coreLen = Math.max(1, len - leadOffset - trailOffset);
+      let coreIdx = 0;
+
+      if (coreLen === 1) coreIdx = 0;
+      else if (coreLen <= 5) coreIdx = 1;
+      else if (coreLen <= 9) coreIdx = 2;
+      else if (coreLen <= 13) coreIdx = 3;
+      else coreIdx = Math.floor(coreLen * 0.32);
+
+      return clamp(leadOffset + coreIdx, 0, len - 1);
+    }
+
+    function formatBionicChunk(tokens) {
+      return tokens.map(tok => {
+        const split = Math.max(1, Math.ceil(tok.length * 0.4));
+        return `<span class="bionic-lead">${escapeHtml(tok.slice(0, split))}</span><span class="bionic-tail">${escapeHtml(tok.slice(split))}</span>`;
+      }).join(' ');
+    }
+
+    function renderRsvpFrame() {
+      const total = state.words.length;
+      if (total === 0) {
+        dom.orpLeft.textContent = '';
+        dom.orpPivot.textContent = 'L';
+        dom.orpRight.textContent = 'EXIS';
+        dom.orpTrack.style.fontSize = `${state.rsvpFontSize}px`;
+        dom.rsvpWordCounter.textContent = '0 / 0';
+        updateProgressUI(0, 0);
+        return;
+      }
+
+      const idx = clamp(state.wordIndex, 0, total - 1);
+      const chunkSlice = state.words.slice(idx, idx + state.chunkSize);
+      const displayPhrase = chunkSlice.map(w => w.text).join(' ');
+
+      const orpIdx = computeOrpIndex(displayPhrase);
+      const leftPart = displayPhrase.slice(0, orpIdx);
+      const pivotChar = displayPhrase.charAt(orpIdx) || ' ';
+      const rightPart = displayPhrase.slice(orpIdx + 1);
+
+      // Apply ORP styling mode
+      dom.orpPivot.className = 'orp-pivot';
+      if (state.orpStyle === 'underline') dom.orpPivot.classList.add('orp-underline');
+      if (state.orpStyle === 'contrast') dom.orpPivot.classList.add('orp-contrast');
+
+      if (state.orpStyle === 'bionic') {
+        dom.orpLeft.innerHTML = leftPart ? `<span class="bionic-lead">${escapeHtml(leftPart)}</span>` : '';
+        dom.orpPivot.textContent = pivotChar;
+        const bionicSplit = Math.max(0, Math.ceil(displayPhrase.length * 0.4) - (orpIdx + 1));
+        if (bionicSplit > 0) {
+          dom.orpRight.innerHTML = `<span class="bionic-lead">${escapeHtml(rightPart.slice(0, bionicSplit))}</span><span class="bionic-tail">${escapeHtml(rightPart.slice(bionicSplit))}</span>`;
+        } else {
+          dom.orpRight.innerHTML = `<span class="bionic-tail">${escapeHtml(rightPart)}</span>`;
+        }
+      } else {
+        dom.orpLeft.textContent = leftPart;
+        dom.orpPivot.textContent = pivotChar;
+        dom.orpRight.textContent = rightPart;
+      }
+
+      // Responsive font-size scaling for long words or 3–4 word chunks so neither
+      // half overflows its 50% stage side, while keeping the center column locked at 50%.
+      const maxHalfChars = Math.max(leftPart.length, rightPart.length) + 1.5;
+      const halfViewportPx = Math.max(120, (dom.orpViewport.clientWidth * 0.5) - 12);
+      const charAdvanceRatio = 0.64 + Math.max(0, state.letterSpacing);
+      const estimatedHalfPx = maxHalfChars * state.rsvpFontSize * charAdvanceRatio;
+      const scaleFactor = estimatedHalfPx > halfViewportPx ? halfViewportPx / estimatedHalfPx : 1;
+
+      dom.orpTrack.style.fontSize = `${Math.max(18, Math.round(state.rsvpFontSize * scaleFactor))}px`;
+
+      // Update Context Preview Strip
+      if (state.showContextStrip) {
+        const beforeWords = state.words.slice(Math.max(0, idx - 5), idx).map(w => w.text).join(' ');
+        const afterWords = state.words.slice(idx + state.chunkSize, idx + state.chunkSize + 6).map(w => w.text).join(' ');
+        dom.contextBefore.textContent = beforeWords || '•••';
+        dom.contextCurrent.textContent = displayPhrase;
+        dom.contextAfter.textContent = afterWords || '•••';
+      }
+
+      const activeChapter = getActiveChapterTitle();
+      dom.rsvpChapterBadge.textContent = activeChapter ? `§ ${activeChapter}` : '';
+      dom.rsvpWordCounter.textContent = `${(idx + 1).toLocaleString()} / ${total.toLocaleString()}`;
+
+      const pct = total > 1 ? (idx / (total - 1)) * 100 : 100;
+      const remainingWords = Math.max(0, total - idx);
+      const remSec = Math.round((remainingWords / state.wpm) * 60);
+      updateProgressUI(pct, remSec);
+    }
+
+    // =========================================================================
+    // 7. FOCUS LINE PACER RENDERING
+    // =========================================================================
+    function buildPacerDOM() {
+      dom.pacerColumn.innerHTML = '';
+      if (state.lines.length === 0) {
+        dom.pacerColumn.innerHTML = `<div class="text-center text-zinc-500 text-sm py-16">Paste text or load the sample document to use the Focus Line Pacer.</div>`;
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      state.lines.forEach((lineObj, i) => {
+        const div = document.createElement('div');
+        div.className = 'focus-line-item focus-line-dimmed text-zinc-100';
+        if (lineObj.isHeading) {
+          div.classList.add('font-bold', 'text-gold-400', 'pt-3');
+        }
+        div.dataset.lineIdx = i;
+        div.textContent = lineObj.text;
+        div.addEventListener('click', () => {
+          state.lineIndex = i;
+          state.wordIndex = lineObj.startWordIdx;
+          renderPacerFrame(true);
+          savePreferences();
+        });
+        frag.appendChild(div);
+      });
+      dom.pacerColumn.appendChild(frag);
+    }
+
+    function renderPacerFrame(smoothScroll = true) {
+      const totalLines = state.lines.length;
+      if (totalLines === 0) {
+        dom.pacerLineCounter.textContent = 'LINE 0 / 0';
+        updateProgressUI(0, 0);
+        return;
+      }
+
+      const activeIdx = clamp(state.lineIndex, 0, totalLines - 1);
+      const currentLine = state.lines[activeIdx];
+      const activeParaIdx = currentLine ? currentLine.paraIdx : -1;
+      const halfWin = state.pacerWindow === 3 ? 1 : 0;
+
+      const children = dom.pacerColumn.children;
+      let activeEl = null;
+
+      for (let i = 0; i < children.length; i++) {
+        const el = children[i];
+        const lineMeta = state.lines[i];
+        const dist = Math.abs(i - activeIdx);
+
+        el.classList.remove('focus-line-active', 'focus-line-neighbor', 'focus-line-dimmed');
+
+        const isHighlighted = state.pacerWindow === 'para'
+          ? (lineMeta && lineMeta.paraIdx === activeParaIdx)
+          : (dist <= halfWin);
+
+        if (isHighlighted) {
+          el.classList.add('focus-line-active');
+          if (i === activeIdx) activeEl = el;
+        } else if (dist === halfWin + 1 && state.pacerWindow !== 'para') {
+          el.classList.add('focus-line-neighbor');
+        } else {
+          el.classList.add('focus-line-dimmed');
+        }
+      }
+
+      if (activeEl) {
+        activeEl.scrollIntoView({
+          behavior: smoothScroll ? 'smooth' : 'auto',
+          block: 'center'
+        });
+      }
+
+      dom.pacerLineCounter.textContent = `LINE ${activeIdx + 1} / ${totalLines}`;
+      if (currentLine) state.wordIndex = currentLine.startWordIdx;
+
+      const pct = totalLines > 1 ? (activeIdx / (totalLines - 1)) * 100 : 100;
+      const remainingWords = Math.max(0, state.words.length - state.wordIndex);
+      const remSec = Math.round((remainingWords / state.wpm) * 60);
+      updateProgressUI(pct, remSec);
+    }
+
+    function renderCurrentFrame() {
+      if (state.mode === 'rsvp') renderRsvpFrame();
+      else renderPacerFrame(true);
+    }
+
+    // =========================================================================
+    // 8. SMART RAMP-UP, WEB AUDIO METRONOME & PLAYBACK LOOP
+    // =========================================================================
+    function playSubtleTick() {
+      if (!state.audioTickEnabled) return;
+      try {
+        if (!state.audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          state.audioCtx = new AudioContextClass();
+        }
+        if (state.audioCtx.state === 'suspended') state.audioCtx.resume();
+
+        const osc = state.audioCtx.createOscillator();
+        const gain = state.audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(520, state.audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(140, state.audioCtx.currentTime + 0.025);
+
+        gain.gain.setValueAtTime(0.045, state.audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, state.audioCtx.currentTime + 0.028);
+
+        osc.connect(gain);
+        gain.connect(state.audioCtx.destination);
+        osc.start();
+        osc.stop(state.audioCtx.currentTime + 0.03);
+      } catch (err) {
+        // Ignore audio context restrictions
+      }
+    }
+
+    function getEffectiveWpm() {
+      if (!state.isPlaying || !state.rampUpEnabled || state.rampWordsRemaining <= 0) {
+        dom.rampBadge.classList.add('hidden');
+        return state.wpm;
+      }
+      // Smoothly interpolate from 60% up to 100% over 20 words
+      const progress = 1 - (state.rampWordsRemaining / 20);
+      const factor = 0.6 + 0.4 * clamp(progress, 0, 1);
+      dom.rampBadge.classList.remove('hidden');
+      return Math.round(state.wpm * factor);
+    }
+
+    function computeStepDelayMs() {
+      const effectiveWpm = getEffectiveWpm();
+      dom.hudLiveWpm.textContent = effectiveWpm;
+      if (effectiveWpm > state.sessionPeakWpm) {
+        state.sessionPeakWpm = effectiveWpm;
+        dom.hudPeakWpm.textContent = state.sessionPeakWpm;
+      }
+
+      const baseMsPerWord = 60000 / effectiveWpm;
+
+      if (state.mode === 'rsvp') {
+        const chunkTokens = state.words.slice(state.wordIndex, state.wordIndex + state.chunkSize);
+        if (chunkTokens.length === 0) return baseMsPerWord;
+
+        let delay = baseMsPerWord * chunkTokens.length;
+
+        if (state.smartPacing) {
+          const lastTok = chunkTokens[chunkTokens.length - 1];
+          const longestLen = Math.max(...chunkTokens.map(t => t.text.length));
+          const mult = state.pauseMultiplier;
+
+          if (lastTok.isClauseEnd) delay *= (1 + 0.35 * mult);
+          if (lastTok.isSentenceEnd) delay *= (1 + 0.85 * mult);
+          if (lastTok.isParagraphEnd) delay *= (1 + 1.15 * mult);
+          if (longestLen > 9) {
+            delay *= 1 + Math.min(0.45, (longestLen - 9) * 0.06) * mult;
+          }
+        }
+        return Math.max(35, delay);
+      } else {
+        const lineObj = state.lines[state.lineIndex];
+        const wordsOnLine = lineObj ? Math.max(1, lineObj.wordCount) : 10;
+        let delay = baseMsPerWord * wordsOnLine;
+        if (state.smartPacing && lineObj && /[.!?]["')\]]*$/.test(lineObj.text)) {
+          delay *= (1 + 0.18 * state.pauseMultiplier);
+        }
+        return Math.max(180, delay);
+      }
+    }
+
+    function scheduleNextTick() {
+      if (!state.isPlaying) return;
+      const delay = computeStepDelayMs();
+
+      state.timerId = setTimeout(() => {
+        if (!state.isPlaying) return;
+
+        if (state.mode === 'rsvp') {
+          if (state.wordIndex + state.chunkSize >= state.words.length) {
+            state.wordIndex = Math.max(0, state.words.length - 1);
+            renderRsvpFrame();
+            pause();
+            showToast('Completed reading');
+            return;
+          }
+          state.wordIndex += state.chunkSize;
+          state.sessionWordsRead += state.chunkSize;
+          if (state.rampWordsRemaining > 0) {
+            state.rampWordsRemaining = Math.max(0, state.rampWordsRemaining - state.chunkSize);
+          }
+          dom.hudWordsRead.textContent = state.sessionWordsRead.toLocaleString();
+          playSubtleTick();
+          renderRsvpFrame();
+        } else {
+          if (state.lineIndex + 1 >= state.lines.length) {
+            pause();
+            showToast('Completed reading');
+            return;
+          }
+          const completedLineWords = state.lines[state.lineIndex]?.wordCount || 8;
+          state.lineIndex += 1;
+          state.sessionWordsRead += completedLineWords;
+          if (state.rampWordsRemaining > 0) {
+            state.rampWordsRemaining = Math.max(0, state.rampWordsRemaining - completedLineWords);
+          }
+          dom.hudWordsRead.textContent = state.sessionWordsRead.toLocaleString();
+          playSubtleTick();
+          renderPacerFrame(true);
+        }
+
+        scheduleNextTick();
+      }, delay);
+    }
+
+    function play() {
+      if (state.words.length === 0) {
+        showToast('Load or paste text before starting');
+        return;
+      }
+
+      if (state.mode === 'rsvp' && state.wordIndex >= state.words.length - 1) {
+        state.wordIndex = 0;
+      } else if (state.mode === 'pacer' && state.lineIndex >= state.lines.length - 1) {
+        state.lineIndex = 0;
+      }
+
+      state.isPlaying = true;
+      state.rampWordsRemaining = state.rampUpEnabled ? 20 : 0;
+      updatePlayButtonsUI();
+      playSubtleTick();
+      renderCurrentFrame();
+      scheduleNextTick();
+
+      if (!state.elapsedIntervalId) {
+        state.elapsedIntervalId = setInterval(() => {
+          if (state.isPlaying) {
+            state.sessionElapsedSec += 1;
+            dom.hudElapsed.textContent = formatDuration(state.sessionElapsedSec);
+          }
+        }, 1000);
+      }
+    }
+
+    function pause() {
+      state.isPlaying = false;
+      dom.rampBadge.classList.add('hidden');
+      dom.hudLiveWpm.textContent = state.wpm;
+      if (state.timerId) {
+        clearTimeout(state.timerId);
+        state.timerId = null;
+      }
+      updatePlayButtonsUI();
+      savePreferences();
+    }
+
+    function togglePlay() {
+      if (state.isPlaying) pause();
+      else play();
+    }
+
+    // =========================================================================
+    // 9. STUDY BOOKMARKS & MARKDOWN EXPORT
+    // =========================================================================
+    function dropBookmark() {
+      if (state.words.length === 0) return;
+
+      // Capture the full sentence surrounding current wordIndex
+      let start = state.wordIndex;
+      while (start > 0 && !state.words[start - 1].isSentenceEnd && !state.words[start - 1].isParagraphEnd) {
+        start--;
+      }
+      let end = state.wordIndex;
+      while (end < state.words.length - 1 && !state.words[end].isSentenceEnd && !state.words[end].isParagraphEnd) {
+        end++;
+      }
+
+      const sentence = state.words.slice(start, end + 1).map(w => w.text).join(' ');
+      const chapter = getActiveChapterTitle() || 'General Reading';
+
+      state.bookmarks.unshift({
+        id: Date.now(),
+        sentence,
+        wordIdx: start,
+        wpm: state.wpm,
+        chapter,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      });
+
+      renderBookmarksList();
+      savePreferences();
+      showToast('Bookmarked passage to Study Notes');
+    }
+
+    function renderBookmarksList() {
+      dom.badgeNotesCount.textContent = state.bookmarks.length.toString();
+      dom.bookmarksListContainer.innerHTML = '';
+
+      if (state.bookmarks.length === 0) {
+        dom.bookmarksListContainer.innerHTML = `
+          <div class="text-xs text-zinc-500 bg-obsidian-950 border border-obsidian-800 rounded-xl p-4 leading-relaxed">
+            No bookmarks captured yet. Press <kbd class="px-1.5 py-0.5 bg-obsidian-800 rounded text-gold-400 font-mono">B</kbd> or click <strong>Bookmark</strong> while reading to save key sentences with their WPM and section context.
+          </div>`;
+        return;
+      }
+
+      state.bookmarks.forEach((bm) => {
+        const card = document.createElement('div');
+        card.className = 'bg-obsidian-950 border border-obsidian-800 hover:border-gold-400/40 rounded-xl p-3 space-y-2 transition-colors';
+        card.innerHTML = `
+          <div class="flex items-center justify-between text-[10px] font-mono text-zinc-500">
+            <span class="text-gold-400 truncate max-w-[180px]">${escapeHtml(bm.chapter)}</span>
+            <span>${bm.wpm} WPM • ${bm.timestamp}</span>
+          </div>
+          <p class="text-xs text-zinc-200 leading-relaxed">"${escapeHtml(bm.sentence)}"</p>
+          <div class="flex items-center justify-between pt-1">
+            <button type="button" class="jump-bm-btn text-[11px] font-mono text-gold-400 hover:underline">Jump to passage →</button>
+            <button type="button" class="del-bm-btn text-[11px] text-zinc-500 hover:text-red-400">Remove</button>
+          </div>
+        `;
+        card.querySelector('.jump-bm-btn').addEventListener('click', () => {
+          pause();
+          state.wordIndex = clamp(bm.wordIdx, 0, Math.max(0, state.words.length - 1));
+          const foundLine = state.lines.findIndex(l => state.wordIndex >= l.startWordIdx && state.wordIndex <= l.endWordIdx);
+          if (foundLine >= 0) state.lineIndex = foundLine;
+          renderCurrentFrame();
+          showToast('Jumped to bookmarked passage');
+        });
+        card.querySelector('.del-bm-btn').addEventListener('click', () => {
+          state.bookmarks = state.bookmarks.filter(item => item.id !== bm.id);
+          renderBookmarksList();
+          savePreferences();
+        });
+        dom.bookmarksListContainer.appendChild(card);
+      });
+    }
+
+    function exportBookmarksMarkdown() {
+      if (state.bookmarks.length === 0) {
+        showToast('No bookmarks to export');
+        return;
+      }
+      const mdLines = [
+        `# LEXIS Study Notes & Bookmarks`,
+        `Exported on ${new Date().toLocaleString()}`,
+        ``
+      ];
+      state.bookmarks.forEach((bm, i) => {
+        mdLines.push(`### ${i + 1}. ${bm.chapter} (${bm.wpm} WPM • ${bm.timestamp})`);
+        mdLines.push(`> ${bm.sentence}`);
+        mdLines.push(``);
+      });
+
+      const blob = new Blob([mdLines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `lexis-study-notes-${Date.now()}.md`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Downloaded Markdown study notes');
+    }
+
+    function clearAllBookmarks() {
+      state.bookmarks = [];
+      renderBookmarksList();
+      savePreferences();
+      showToast('Cleared all bookmarks');
+    }
+
+    // =========================================================================
+    // 10. NAVIGATION, UI CONTROLS & TYPOGRAPHY UPDATES
+    // =========================================================================
+    function stepForward() {
+      pause();
+      if (state.mode === 'rsvp') {
+        state.wordIndex = clamp(state.wordIndex + state.chunkSize, 0, Math.max(0, state.words.length - 1));
+        renderRsvpFrame();
+      } else {
+        state.lineIndex = clamp(state.lineIndex + 1, 0, Math.max(0, state.lines.length - 1));
+        renderPacerFrame(true);
+      }
+    }
+
+    function stepBackward() {
+      pause();
+      if (state.mode === 'rsvp') {
+        state.wordIndex = clamp(state.wordIndex - state.chunkSize, 0, Math.max(0, state.words.length - 1));
+        renderRsvpFrame();
+      } else {
+        state.lineIndex = clamp(state.lineIndex - 1, 0, Math.max(0, state.lines.length - 1));
+        renderPacerFrame(true);
+      }
+    }
+
+    function rewindTenSeconds() {
+      const wasPlaying = state.isPlaying;
+      pause();
+      const wordsInTenSec = Math.max(5, Math.round((state.wpm / 60) * 10));
+
+      if (state.mode === 'rsvp') {
+        state.wordIndex = Math.max(0, state.wordIndex - wordsInTenSec);
+        renderRsvpFrame();
+      } else {
+        const targetWord = Math.max(0, state.wordIndex - wordsInTenSec);
+        const foundLine = state.lines.findIndex(l => targetWord >= l.startWordIdx && targetWord <= l.endWordIdx);
+        state.lineIndex = foundLine >= 0 ? foundLine : Math.max(0, state.lineIndex - 2);
+        renderPacerFrame(true);
+      }
+      showToast(`Rewound ~10s (${wordsInTenSec} words)`);
+      if (wasPlaying) play();
+    }
+
+    function jumpToSentence(direction) {
+      pause();
+      if (state.words.length === 0) return;
+
+      if (direction < 0) {
+        let cursor = Math.max(0, state.wordIndex - 2);
+        while (cursor > 0 && !state.words[cursor - 1].isSentenceEnd) cursor--;
+        state.wordIndex = cursor;
+      } else {
+        let cursor = state.wordIndex;
+        while (cursor < state.words.length - 1 && !state.words[cursor].isSentenceEnd) cursor++;
+        state.wordIndex = Math.min(state.words.length - 1, cursor + 1);
+      }
+
+      const foundLine = state.lines.findIndex(l => state.wordIndex >= l.startWordIdx && state.wordIndex <= l.endWordIdx);
+      if (foundLine >= 0) state.lineIndex = foundLine;
+      renderCurrentFrame();
+    }
+
+    function scrubToPercent(pct) {
+      pause();
+      const ratio = clamp(pct / 100, 0, 1);
+      if (state.mode === 'rsvp') {
+        state.wordIndex = Math.round(ratio * Math.max(0, state.words.length - 1));
+        renderRsvpFrame();
+      } else {
+        state.lineIndex = Math.round(ratio * Math.max(0, state.lines.length - 1));
+        renderPacerFrame(false);
+      }
+    }
+
+    function resetProgress() {
+      pause();
+      state.wordIndex = 0;
+      state.lineIndex = 0;
+      renderCurrentFrame();
+      savePreferences();
+      showToast('Reset to beginning');
+    }
+
+    function setMode(newMode) {
+      if (state.mode === newMode) return;
+      const wasPlaying = state.isPlaying;
+      pause();
+      state.mode = newMode;
+
+      if (newMode === 'pacer') {
+        const foundLine = state.lines.findIndex(l => state.wordIndex >= l.startWordIdx && state.wordIndex <= l.endWordIdx);
+        state.lineIndex = foundLine >= 0 ? foundLine : 0;
+      } else {
+        const currentLine = state.lines[state.lineIndex];
+        if (currentLine) state.wordIndex = currentLine.startWordIdx;
+      }
+
+      applyVisualPreferences();
+      renderCurrentFrame();
+      savePreferences();
+      if (wasPlaying) play();
+    }
+
+    function setWpm(newWpm) {
+      state.wpm = clamp(newWpm, 100, 1200);
+      dom.wpmDisplay.textContent = state.wpm;
+      dom.wpmSlider.value = state.wpm;
+      dom.hudLiveWpm.textContent = state.wpm;
+      if (state.wpm > state.sessionPeakWpm) {
+        state.sessionPeakWpm = state.wpm;
+        dom.hudPeakWpm.textContent = state.sessionPeakWpm;
+      }
+      updateDocumentStats();
+      renderCurrentFrame();
+      savePreferences();
+    }
+
+    function adjustWpm(delta) {
+      setWpm(state.wpm + delta);
+    }
+
+    function setChunkSize(size) {
+      state.chunkSize = size;
+      applyVisualPreferences();
+      renderRsvpFrame();
+      savePreferences();
+    }
+
+    function setPacerWindow(winSize) {
+      state.pacerWindow = winSize;
+      applyVisualPreferences();
+      renderPacerFrame(true);
+      savePreferences();
+    }
+
+    function setFontFamily(fontKey) {
+      if (!FONT_MAP[fontKey]) return;
+      state.fontFamily = fontKey;
+      applyVisualPreferences();
+      renderCurrentFrame();
+      savePreferences();
+    }
+
+    function setOrpStyle(styleKey) {
+      state.orpStyle = styleKey;
+      applyVisualPreferences();
+      renderRsvpFrame();
+      savePreferences();
+    }
+
+    function toggleContextStrip(checked) {
+      state.showContextStrip = checked;
+      dom.contextStripWrapper.classList.toggle('hidden', !checked);
+      savePreferences();
+    }
+
+    function toggleRampUp(checked) {
+      state.rampUpEnabled = checked;
+      savePreferences();
+    }
+
+    function toggleSmartPacing(checked) {
+      state.smartPacing = checked;
+      savePreferences();
+    }
+
+    function toggleAudioTick() {
+      state.audioTickEnabled = !state.audioTickEnabled;
+      dom.iconAudioOff.classList.toggle('hidden', state.audioTickEnabled);
+      dom.iconAudioOn.classList.toggle('hidden', !state.audioTickEnabled);
+      if (state.audioTickEnabled) playSubtleTick();
+      showToast(`Audio Metronome ${state.audioTickEnabled ? 'ON' : 'OFF'}`);
+    }
+
+    function toggleTypoDrawer() {
+      dom.typoDrawer.classList.toggle('hidden');
+    }
+
+    function resetTypographyDefaults() {
+      state.fontFamily = 'jetbrains';
+      state.rsvpFontSize = 54;
+      state.pacerFontSize = 19;
+      state.letterSpacing = 0;
+      state.lineHeight = 1.8;
+      state.dimOpacityPercent = 78;
+      state.orpStyle = 'bold';
+      applyVisualPreferences();
+      renderCurrentFrame();
+      savePreferences();
+      showToast('Reset typography to JetBrains Mono defaults');
+    }
+
+    function setColumnWidth(widthKey) {
+      state.columnWidth = widthKey;
+      applyVisualPreferences();
+      savePreferences();
+    }
+
+    function toggleSideTab(tabName) {
+      state.activeSideTab = tabName;
+      dom.tabPanelSource.classList.toggle('hidden', tabName !== 'source');
+      dom.tabPanelOutline.classList.toggle('hidden', tabName !== 'outline');
+      dom.tabPanelNotes.classList.toggle('hidden', tabName !== 'notes');
+
+      const tabButtons = {
+        source: document.getElementById('btnToggleSource'),
+        outline: document.getElementById('btnToggleOutline'),
+        notes: document.getElementById('btnToggleNotes')
+      };
+
+      Object.entries(tabButtons).forEach(([key, btn]) => {
+        const active = key === tabName;
+        btn.className = active
+          ? 'side-tab-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-800 text-gold-400 border border-gold-400/30 transition-colors flex items-center gap-1.5'
+          : 'side-tab-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-800 hover:bg-obsidian-700 text-zinc-300 border border-obsidian-700 transition-colors flex items-center gap-1.5';
+      });
+    }
+
+    function toggleZenMode() {
+      state.zenMode = !state.zenMode;
+      document.body.classList.toggle('zen-active', state.zenMode);
+      dom.btnZenExit.classList.toggle('hidden', !state.zenMode);
+      if (state.mode === 'rsvp') renderRsvpFrame();
+      if (state.zenMode) showToast('Zen Mode active — press F or Esc to exit');
+    }
+
+    function applyVisualPreferences() {
+      dom.wpmDisplay.textContent = state.wpm;
+      dom.wpmSlider.value = state.wpm;
+      dom.hudLiveWpm.textContent = state.wpm;
+      dom.hudPeakWpm.textContent = state.sessionPeakWpm;
+
+      // Apply global reader CSS variables
+      document.documentElement.style.setProperty('--reader-font', FONT_MAP[state.fontFamily]);
+      const cssDimOpacity = Math.max(0.08, 1 - (state.dimOpacityPercent / 100));
+      document.documentElement.style.setProperty('--pacer-dim-opacity', cssDimOpacity.toFixed(2));
+
+      dom.quickFontSelect.value = state.fontFamily;
+      dom.chkShowContext.checked = state.showContextStrip;
+      dom.contextStripWrapper.classList.toggle('hidden', !state.showContextStrip);
+      dom.chkRampUp.checked = state.rampUpEnabled;
+      dom.chkSmartPacing.checked = state.smartPacing;
+      dom.sliderPauseMult.value = state.pauseMultiplier;
+      dom.lblPauseMult.textContent = `${state.pauseMultiplier.toFixed(1)}x`;
+
+      // Mode switchers
+      const isRsvp = state.mode === 'rsvp';
+      dom.btnModeRsvp.className = isRsvp
+        ? 'px-3 sm:px-4 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 bg-obsidian-800 text-gold-400 shadow-sm'
+        : 'px-3 sm:px-4 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 text-zinc-400 hover:text-zinc-200';
+      dom.btnModePacer.className = !isRsvp
+        ? 'px-3 sm:px-4 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 bg-obsidian-800 text-gold-400 shadow-sm'
+        : 'px-3 sm:px-4 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 text-zinc-400 hover:text-zinc-200';
+
+      dom.rsvpStageContainer.classList.toggle('hidden', !isRsvp);
+      dom.pacerStageContainer.classList.toggle('hidden', isRsvp);
+      dom.rsvpControlsGroup.classList.toggle('hidden', !isRsvp);
+      dom.rsvpControlsGroup.classList.toggle('flex', isRsvp);
+      dom.pacerControlsGroup.classList.toggle('hidden', isRsvp);
+      dom.pacerControlsGroup.classList.toggle('flex', !isRsvp);
+
+      // Font Size Slider bounds adapt to active mode
+      if (isRsvp) {
+        dom.sliderFontSize.min = 28;
+        dom.sliderFontSize.max = 76;
+        dom.sliderFontSize.value = state.rsvpFontSize;
+        dom.lblFontSizeVal.textContent = `${state.rsvpFontSize}px`;
+      } else {
+        dom.sliderFontSize.min = 15;
+        dom.sliderFontSize.max = 26;
+        dom.sliderFontSize.value = state.pacerFontSize;
+        dom.lblFontSizeVal.textContent = `${state.pacerFontSize}px`;
+      }
+
+      dom.sliderTracking.value = state.letterSpacing;
+      dom.lblTrackingVal.textContent = `${state.letterSpacing >= 0 ? '+' : ''}${state.letterSpacing.toFixed(2)}em`;
+
+      dom.sliderLineHeight.value = state.lineHeight;
+      dom.lblLineHeightVal.textContent = state.lineHeight.toFixed(2);
+
+      dom.sliderDimOpacity.value = state.dimOpacityPercent;
+      dom.lblDimOpacityVal.textContent = `${state.dimOpacityPercent}%`;
+
+      // Apply tracking & sizing to stages via CSS custom property so the center ORP glyph stays dead-center
+      dom.orpViewport.style.setProperty('--reader-ls', `${state.letterSpacing}em`);
+      dom.pacerColumn.style.fontSize = `${state.pacerFontSize}px`;
+      dom.pacerColumn.style.lineHeight = state.lineHeight;
+      dom.pacerColumn.style.letterSpacing = `${state.letterSpacing}em`;
+
+      // Chunk & Pacer Window Pills
+      document.querySelectorAll('.chunk-btn').forEach(btn => {
+        const active = parseInt(btn.dataset.chunk, 10) === state.chunkSize;
+        btn.className = active
+          ? 'chunk-btn px-2 py-0.5 rounded-lg text-xs font-mono bg-obsidian-800 text-gold-400'
+          : 'chunk-btn px-2 py-0.5 rounded-lg text-xs font-mono text-zinc-400 hover:text-zinc-200';
+      });
+
+      document.querySelectorAll('.window-btn').forEach(btn => {
+        const active = String(btn.dataset.window) === String(state.pacerWindow);
+        btn.className = active
+          ? 'window-btn px-2 py-0.5 rounded-lg text-xs font-mono bg-obsidian-800 text-gold-400'
+          : 'window-btn px-2 py-0.5 rounded-lg text-xs font-mono text-zinc-400 hover:text-zinc-200';
+      });
+
+      document.querySelectorAll('.orp-style-btn').forEach(btn => {
+        const active = btn.dataset.orpstyle === state.orpStyle;
+        btn.className = active
+          ? 'orp-style-btn px-2 py-1.5 rounded-lg text-[11px] font-mono bg-obsidian-800 text-gold-400 border border-gold-400/30'
+          : 'orp-style-btn px-2 py-1.5 rounded-lg text-[11px] font-mono bg-obsidian-950 text-zinc-400 border border-obsidian-800';
+      });
+
+      const widthMap = { narrow: 'max-w-lg', medium: 'max-w-2xl', wide: 'max-w-4xl' };
+      dom.pacerColumn.className = `${widthMap[state.columnWidth] || 'max-w-2xl'} mx-auto space-y-1.5 reader-font-target pb-40`;
+
+      document.querySelectorAll('.col-btn').forEach(btn => {
+        const active = btn.dataset.col === state.columnWidth;
+        btn.classList.toggle('text-gold-400', active);
+        btn.classList.toggle('text-zinc-300', !active);
+      });
+    }
+
+    function updatePlayButtonsUI() {
+      dom.iconPlay.classList.toggle('hidden', state.isPlaying);
+      dom.iconPause.classList.toggle('hidden', !state.isPlaying);
+      dom.playPauseLabel.textContent = state.isPlaying ? 'Pause' : 'Start';
+
+      if (state.isPlaying) {
+        dom.rsvpStatusDot.className = 'w-2 h-2 rounded-full bg-gold-400 animate-pulse';
+        dom.rsvpStatusLabel.textContent = 'STREAMING';
+        dom.rsvpStatusLabel.className = 'text-gold-400';
+        dom.pacerStatusDot.className = 'w-2 h-2 rounded-full bg-gold-400 animate-pulse';
+      } else {
+        dom.rsvpStatusDot.className = 'w-2 h-2 rounded-full bg-zinc-600';
+        dom.rsvpStatusLabel.textContent = 'PAUSED';
+        dom.rsvpStatusLabel.className = 'text-zinc-500';
+        dom.pacerStatusDot.className = 'w-2 h-2 rounded-full bg-zinc-600';
+      }
+    }
+
+    function updateProgressUI(pct, remainingSeconds) {
+      const clampedPct = clamp(pct, 0, 100);
+      dom.progressPercent.textContent = `${clampedPct.toFixed(1)}%`;
+      dom.progressScrubber.value = clampedPct;
+      dom.remainingTime.textContent = formatDuration(remainingSeconds);
+    }
+
+    function loadSampleText(silent = false) {
+      dom.sourceTextarea.value = SAMPLE_DENSE_TEXT;
+      dom.fileLabel.textContent = 'Sample: Cognitive Mechanics of RSVP';
+      ingestText(SAMPLE_DENSE_TEXT, false);
+      savePreferences();
+      if (!silent) showToast('Loaded dense multi-chapter sample');
+    }
+
+    function clearSourceText() {
+      pause();
+      dom.sourceTextarea.value = '';
+      dom.fileLabel.textContent = 'Drop .txt, .md, .pdf, .docx, or .html';
+      ingestText('', false);
+      savePreferences();
+      showToast('Cleared source text');
+    }
+
+    // =========================================================================
+    // 11. KEYBOARD SHORTCUTS & UTILITIES
+    // =========================================================================
+    function handleKeydown(e) {
+      if (document.activeElement === dom.sourceTextarea || document.activeElement.tagName === 'SELECT') {
+        if (e.key === 'Escape') document.activeElement.blur();
+        return;
+      }
+
+      switch (e.code) {
+        case 'Space':
+          e.preventDefault();
+          togglePlay();
+          break;
+        case 'ArrowLeft':
+          e.preventDefault();
+          if (e.shiftKey) jumpToSentence(-1);
+          else stepBackward();
+          break;
+        case 'ArrowRight':
+          e.preventDefault();
+          if (e.shiftKey) jumpToSentence(1);
+          else stepForward();
+          break;
+        case 'ArrowUp':
+          e.preventDefault();
+          adjustWpm(25);
+          showToast(`Speed: ${state.wpm} WPM`);
+          break;
+        case 'ArrowDown':
+          e.preventDefault();
+          adjustWpm(-25);
+          showToast(`Speed: ${state.wpm} WPM`);
+          break;
+        case 'KeyM':
+          e.preventDefault();
+          setMode(state.mode === 'rsvp' ? 'pacer' : 'rsvp');
+          showToast(`Mode: ${state.mode === 'rsvp' ? 'RSVP Flash' : 'Focus Line Pacer'}`);
+          break;
+        case 'KeyB':
+          e.preventDefault();
+          dropBookmark();
+          break;
+        case 'KeyF':
+          e.preventDefault();
+          toggleZenMode();
+          break;
+        case 'Escape':
+          if (state.zenMode) {
+            e.preventDefault();
+            toggleZenMode();
+          }
+          break;
+        case 'KeyR':
+        case 'Backspace':
+          e.preventDefault();
+          rewindTenSeconds();
+          break;
+      }
+    }
+
+    let toastTimeout = null;
+    function showToast(msg) {
+      dom.toastMessage.textContent = msg;
+      dom.toastBanner.classList.remove('opacity-0', 'translate-y-2');
+      dom.toastBanner.classList.add('opacity-100', 'translate-y-0');
+
+      if (toastTimeout) clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        dom.toastBanner.classList.add('opacity-0', 'translate-y-2');
+        dom.toastBanner.classList.remove('opacity-100', 'translate-y-0');
+      }, 2200);
+    }
+
+    function formatDuration(totalSeconds) {
+      if (!totalSeconds || totalSeconds <= 0) return '0m 0s';
+      const mins = Math.floor(totalSeconds / 60);
+      const secs = totalSeconds % 60;
+      if (mins >= 60) {
+        const hrs = Math.floor(mins / 60);
+        const remMins = mins % 60;
+        return `${hrs}h ${remMins}m`;
+      }
+      return `${mins}m ${secs}s`;
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function clamp(val, min, max) {
+      return Math.min(max, Math.max(min, val));
+    }
+
+    window.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
